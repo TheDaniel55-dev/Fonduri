@@ -141,3 +141,17 @@ test('Import fără rânduri și fără solduri e refuzat, fără schimbări', (
   assert.equal(JSON.stringify(s), keep);
 });
 
+
+test('Trecerea merge și când o vânzare veche folosea Earn-ul estimat; vânzările noi se verifică în continuare', () => {
+  const s = FC.emptyState(); s.fx.usdRon = 5;
+  s.crypto.push({ id: 'o', kind: 'open', date: '2026-01-01T00:00', coin: 'DOT', qty: 10, usd: 30, lei: 150 });
+  s.earn.push({ id: 'e1', coin: 'DOT', qty: 10, apr: 0.5, type: 'flexible', start: '2026-01-01T00:00', end: null, active: true, auto: true });
+  s.crypto.push({ id: 'est', kind: 'reward', date: '2026-02-01T00:00', coin: 'DOT', qty: 2, earnId: 'e1', confirmed: true, est: true });
+  s.crypto.push({ id: 'sell', kind: 'trade', side: 'sell', date: '2026-03-01T00:00', coin: 'DOT', qty: 11.5, usd: 40, feeUsd: 0 });
+  const plan = FC.earnImportPlan(s, [FC.parseEarnSheet(lockedSheet()), FC.parseEarnSheet(snapshotSheet(), 'Solduri')]);
+  FC.earnImportApply(s, plan, '2026-04-03T10:00');
+  assert.equal(FC.cryptoReplay(s).coins.DOT.qty, 5);
+  assert.throws(() => FC.cryptoTrade(s, { side: 'sell', coin: 'DOT', qty: 6, usd: 10, date: '2026-04-04T10:00', feeUsd: 0 }), /fără monede|Nu ai/);
+  FC.cryptoTrade(s, { side: 'sell', coin: 'DOT', qty: 1, usd: 3, date: '2026-04-04T10:00', feeUsd: 0 });
+  assert.equal(FC.cryptoReplay(s).coins.DOT.qty, 4);
+});

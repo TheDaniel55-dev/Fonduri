@@ -457,7 +457,12 @@
   const EDITABLE = ['trade', 'deposit', 'withdraw', 'convert'];
   function cryptoCheck(state) {
     const ev = state.crypto.slice().sort(byDate);
+    // După trecerea pe rapoarte, vânzările vechi nu se mai verifică: au fost verificate cu modelul vechi
+    // (care socotea și Earn-ul estimat), iar cantitățile de după sunt aliniate cu exchange-ul.
+    const R = state.earnReport && state.earnReport.mode === 'report' ? state.earnReport : null;
+    const since = R && R.switchedAt ? R.switchedAt : null;
     ev.forEach((e) => {
+      if (since && e.date < since) return;
       const isConv = e.kind === 'convert' && !isStable(e.from);
       if (!isConv && (e.kind !== 'trade' || e.side !== 'sell')) return;
       const coin = isConv ? e.from : e.coin, q = isConv ? e.fromQty : e.qty;

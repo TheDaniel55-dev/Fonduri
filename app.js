@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.15.6';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_VERSION = '1.15.7';            // aceeași cu VERSION din sw.js (verificat de teste)
   const APP_DATE = '13 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
@@ -1484,6 +1484,7 @@
     if (s === 'convert') return convertSheet();
     if (s === 'earnImport') return earnImportSheet();
     if (s === 'earnDone') return earnDoneSheet();
+    if (s === 'earnFail') return sheetWrap('Importul nu s-a făcut', '<div class="col" style="gap:12px"><span class="small soft" style="line-height:1.5">Nu s-a schimbat nimic. Motivul:</span><div class="card"><span class="small">' + esc(UI.args.msg) + '</span></div><span class="tiny muted">Trimite-mi o captură cu mesajul ca să-l repar.</span></div>', { cancel: 'Închide' });
     if (s === 'inbox') return inboxSheet();
     if (s === 'payRule') return payRuleSheet();
     if (s === 'savSet') return formSheet('Soldul real din cont', field('Sold acum (lei)', 'amount', FC.savingsBalance(S) || '', 'inputmode="decimal" required') + '<span class="small muted" style="line-height:1.5">Pui cifra din aplicația băncii. Nu mută bani din fonduri, doar corectează soldul.</span>', 'Salvează', 'savSet');
@@ -1784,19 +1785,23 @@
     calcSet: (d) => { UI.form[d.k] = d.v; UI.full = true; render(); },
     earnPick: () => pickFiles('.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', true, readEarnFiles),
     importPick: () => pickFiles('.json,application/json', false, (fs) => importFile(fs[0])),
-    earnApply: () => {
+    earnApply: guard(() => {
       const P = FC.earnImportPlan(S, earnParts || [], { alignCost: !!UI.form.alignCost });
       const key = P.first ? 'fonduri.backup.preEarn' : 'fonduri.backup.preImport';
-      try { localStorage.setItem(key, JSON.stringify(S)); } catch (e) {
-        if (!UI.form.noCopyOk) { UI.form.noCopyOk = true; return toast('Nu am loc pe telefon pentru copia automată. Exportă backup-ul cu parolă, apoi apasă din nou Import.', true); }
-      }
-      let copy = true; try { copy = !!localStorage.getItem(key); } catch (e) { copy = false; }
-      FC.earnImportApply(S, P);
-      earnParts = null; commit();
-      UI.tab = 'invest'; UI.invSeg = 'earn';
-      // ecran de rezultat: ce s-a schimbat, ca să știi sigur că importul a mers
-      openSheet('earnDone', { first: P.first, from: P.from, to: P.to, fresh: P.fresh.length, dupes: P.dupes, moves: P.rows - P.income, fixes: P.fixes, positions: (S.earnReport.positions || []).length, copy, byCoin: P.byCoin, align: P.alignCost });
-    },
+      const go = (copy) => {
+        try { FC.earnImportApply(S, P); }
+        catch (e) { openSheet('earnFail', { msg: e.message || String(e) }); return; }
+        earnParts = null; commit();
+        UI.tab = 'invest'; UI.invSeg = 'earn';
+        // ecran de rezultat: ce s-a schimbat, ca să știi sigur că importul a mers
+        openSheet('earnDone', { first: P.first, from: P.from, to: P.to, fresh: P.fresh.length, dupes: P.dupes, moves: P.rows - P.income, fixes: P.fixes, positions: (S.earnReport.positions || []).length, copy, byCoin: P.byCoin, align: P.alignCost });
+      };
+      // copia de siguranță fără istoricul prețurilor (se descarcă din nou), ca să încapă în memoria telefonului
+      let copy = false;
+      try { localStorage.removeItem('fonduri.backup.preImport'); localStorage.setItem(key, JSON.stringify(Object.assign({}, S, { hist: {} }))); copy = true; } catch (e) { copy = false; }
+      if (copy) return go(true);
+      ask('Nu am loc pe telefon pentru copia automată. Continui doar dacă ai exportat backup-ul cu parolă.', 'Continui fără copie', () => go(false));
+    }),
     earnRestore: () => ask('Revin la datele de dinainte de trecerea pe rapoarte? Tot ce ai salvat de atunci se pierde.', 'Restaurează', () => {
       const raw = localStorage.getItem('fonduri.backup.preEarn'); if (!raw) return toast('Nu mai există copia.', true);
       const st = FC.validateBackup(JSON.parse(raw)); st.settings.lock = S.settings.lock; S = st; commit('Datele de dinainte de import au revenit'); render();

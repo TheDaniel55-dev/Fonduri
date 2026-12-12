@@ -1,5 +1,10 @@
 # Change Log — Fonduri
 
+## 1.15.7 · 13 decembrie 2026
+### Butonul de import Earn merge
+„Trec pe rapoarte și import” nu făcea nimic la portofoliile în care o vânzare veche folosise și monede din Earn-ul estimat. După scoaterea estimărilor, verificarea vânzărilor vechi dădea eroare, iar eroarea nu era afișată. Acum vânzările de dinainte de trecerea pe rapoarte nu se mai verifică din nou. Cantitățile se aliniază oricum cu exchange-ul la import, iar vânzările noi se verifică în continuare ca până acum.
+Dacă importul nu se poate face, apare ecranul „Importul nu s-a făcut”, cu motivul. Copia automată se salvează fără istoricul prețurilor, care se descarcă din nou, ca să încapă în memoria telefonului. Dacă tot nu e loc, aplicația te întreabă înainte să continue fără copie.
+
 ## 1.15.6 · 13 decembrie 2026
 ### Fișierul ales nu se mai pierde
 Când alegeai un raport Earn din Files, aplicația nu făcea nimic și nu afișa niciun mesaj. Cauza: pe Investiții și Acasă, prețurile live redesenează ecranul la câteva secunde. Dacă se redesena cât era deschis Files, butonul de încărcare era înlocuit și fișierul ales se pierdea. Acum alegerea fișierului folosește un câmp care nu se redesenează, așa că importul pornește mereu și afișează „Citesc fișierul…” și rezumatul. Aceeași reparație s-a aplicat și la importul de backup din Setări.
