@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.15.0';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_VERSION = '1.15.1';            // aceeași cu VERSION din sw.js (verificat de teste)
   const APP_DATE = '13 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
@@ -627,7 +627,8 @@
   }
   function kv(k, v) { return '<div class="kv"><span>' + k + '</span><span class="m">' + v + '</span></div>'; }
   /* ----- Earn din rapoarte (1.15.0): datele vin din rapoartele exchange-ului, fără estimări ----- */
-  const earnInput = (label) => '<label class="btn ' + label[1] + ' block" style="cursor:pointer">' + ic('upload', 18, 2) + label[0] + '<input type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple data-a2="earnFiles" hidden></label>';
+  const earnInput = (label) => '<label class="btn ' + label[1] + ' block" style="cursor:pointer">' + ic('upload', 18, 2) + label[0] + '<input type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple data-a2="earnFiles" hidden></label>' +
+    '<button class="btn block" data-a="earnPaste">' + ic('copy', 18, 2) + 'Lipesc din clipboard</button>';
   function earnDueCard() {
     const R = FC.earnReportSummary(S);
     if (!R || !R.due) return '';
@@ -1209,6 +1210,13 @@
       '<div class="card col" style="gap:8px"><b>Backup</b><span class="small soft" style="line-height:1.5">Păstrez automat o copie pe telefon înainte de import' + (P.first ? ', cu buton de restaurare în Earn' : '') + '. Pentru siguranță, exportă și un backup cu parolă.</span><button type="button" class="btn block" data-a="exportEnc">' + ic('shield', 18, 2) + 'Backup cu parolă acum</button></div>';
     return sheetWrap('Import Earn', '<div class="col" style="gap:14px">' + body + '<button type="button" class="btn primary block" data-a="earnApply"' + (P.fresh.length || P.snapshot ? '' : ' disabled') + '>' + (P.first ? 'Trec pe rapoarte și import' : 'Import') + '</button></div>', { cancel: 'Anulează' });
   }
+  /* text din clipboard: îl împart pe secțiuni (Flexible / Locked / Solduri) și îl trec prin același rezumat */
+  function earnFromText(t) {
+    const chunks = String(t).split(/\n(?=\s*(?:Flexible|Locked|Monedă)\b)/i);
+    const parts = chunks.map((c) => FC.parseEarnText(c, /^\s*Moned/i.test(c) ? 'Solduri' : ''));
+    if (!parts.some((p) => p.rows.length || p.snapshot)) return false;
+    earnParts = parts; openSheet('earnImport', { alignCost: parts.some((p) => p.snapshot) }); return true;
+  }
   async function readEarnFiles(files) {
     if (typeof XLSX === 'undefined') throw new Error('Cititorul de Excel nu s-a încărcat. Deschide aplicația o dată cu internet.');
     const parts = [];
@@ -1218,7 +1226,7 @@
     }
     if (!parts.some((p) => p.rows.length || p.snapshot)) throw new Error('Nu am găsit rânduri Earn în fișiere. Alege rapoartele Earn Flexible / Locked sau fișierul de import.');
     earnParts = parts;
-    openSheet('earnImport', { alignCost: false });
+    openSheet('earnImport', { alignCost: parts.some((p) => p.snapshot) });   // decis: prețul mediu se aliniază cu exchange-ul (se poate debifa)
   }
 
   /* --- Convert (ca pe exchange): o monedă direct în alta, fără comision separat --- */
@@ -1452,6 +1460,8 @@
     if (s === 'incCalc') return incCalcSheet();
     if (s === 'convert') return convertSheet();
     if (s === 'earnImport') return earnImportSheet();
+    if (s === 'earnPaste') return formSheet('Lipește raportul Earn', '<span class="small soft" style="line-height:1.5">Deschide raportul, selectează rândurile (cu tot cu antetul Time, Product, Type, Quantity, Coin), copiază-le și lipește-le aici. Poți lipi Flexible și Locked unul după altul.</span>' +
+      '<div class="field"><label for="f_earnText">Raportul copiat</label><textarea id="f_earnText" class="input" name="earnText" rows="9" style="min-height:180px;font-size:13px" placeholder="2026-12-01 02:10:54  Simple Earn Fixed  Income  0.0001  DOT" autocomplete="off"></textarea></div>', 'Văd ce se importă', 'earnPaste');
     if (s === 'inbox') return inboxSheet();
     if (s === 'payRule') return payRuleSheet();
     if (s === 'savSet') return formSheet('Soldul real din cont', field('Sold acum (lei)', 'amount', FC.savingsBalance(S) || '', 'inputmode="decimal" required') + '<span class="small muted" style="line-height:1.5">Pui cifra din aplicația băncii. Nu mută bani din fonduri, doar corectează soldul.</span>', 'Salvează', 'savSet');
@@ -1749,6 +1759,12 @@
     payMainSet: (d) => { S.settings.pay.mainCard = d.v; commit('Card principal: ' + d.v); render(); },
     payTest: () => { FC.payIngest(S, [{ id: 'test-' + FC.uid(), merchant: 'Plată de test', card: S.settings.pay.mainCard || 'Card de test', amount: '1,00 RON' }]); commit('Plată de test adăugată în De aprobat'); render(); },
     calcSet: (d) => { UI.form[d.k] = d.v; UI.full = true; render(); },
+    earnPaste: async () => {
+      let t = '';
+      try { if (navigator.clipboard && navigator.clipboard.readText) t = await navigator.clipboard.readText(); } catch (e) { t = ''; }
+      if (t && earnFromText(t)) return;
+      openSheet('earnPaste', {});
+    },
     earnApply: () => {
       const P = FC.earnImportPlan(S, earnParts || [], { alignCost: !!UI.form.alignCost });
       const key = P.first ? 'fonduri.backup.preEarn' : 'fonduri.backup.preImport';
@@ -1806,6 +1822,9 @@
       const p = { side, coin: f.coin.value, qty: num(f.qty), usd: num(f.usd), date: f.date.value }, ed = UI.args.edit;
       if (ed) FC.cryptoEditEvent(S, ed, p); else FC.cryptoTrade(S, p);
       closeSheet(); commit(ed ? (side === 'buy' ? 'Cumpărare modificată' : 'Vânzare modificată') : side === 'buy' ? 'Cumpărare salvată' : 'Vânzare salvată'); refreshMarket(false).then(startLive);
+    },
+    earnPaste: (f) => {
+      if (!earnFromText(f.earnText.value)) throw new Error('Nu am găsit rânduri Earn în text. Copiază rândurile cu data, tipul, cantitatea și moneda.');
     },
     convert: (f) => {
       const p = { from: f.from.value, fromQty: num(f.fromQty), to: f.to.value, toQty: num(f.toQty), usd: (f.usd && num(f.usd)) || convertEstimate(), date: f.date.value }, ed = UI.args.edit;

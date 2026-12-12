@@ -1,5 +1,11 @@
 # Change Log — Fonduri
 
+## 1.15.1 · 13 decembrie 2026
+### Raport Earn lipit din clipboard
+Lângă „Încarc rapoartele” e butonul „Lipesc din clipboard”. Copiezi rândurile raportului Earn (Time, Product, Type, Quantity, Coin), din tabel sau din previzualizarea fișierului, iar aplicația le citește direct din clipboard. Dacă telefonul nu permite citirea, se deschide un câmp în care lipești textul. Poți lipi Flexible și Locked unul după altul. Rândurile trec prin același rezumat ca fișierele și nu se dublează cu ce ai importat deja.
+### Prețul mediu se aliniază implicit
+Când importul are tabelul Solduri, opțiunea „Aliniază și prețul mediu” e bifată de la început, ca profitul din aplicație să fie cel de pe exchange. O poți debifa înainte de import.
+
 ## 1.15.0 · 13 decembrie 2026
 ### Earn din rapoarte, fără estimări
 Earn nu mai calculează recompense din APR și nu mai are auto-subscribe. În Investiții → Earn încarci rapoartele Earn Flexible și Locked de pe exchange, amândouă deodată, sau un fișier de import pregătit. Income devine recompensă reală, cu data exactă și cu valoarea din ziua în care ai primit-o, luată din istoricul prețurilor. Subscribe și Redeem sunt mutări între Spot și Earn, nu venit. Un rând care apare în două rapoarte intră o singură dată.
