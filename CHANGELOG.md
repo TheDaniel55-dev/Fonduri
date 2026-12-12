@@ -1,5 +1,11 @@
 # Change Log — Fonduri
 
+## 1.15.6 · 13 decembrie 2026
+### Fișierul ales nu se mai pierde
+Când alegeai un raport Earn din Files, aplicația nu făcea nimic și nu afișa niciun mesaj. Cauza: pe Investiții și Acasă, prețurile live redesenează ecranul la câteva secunde. Dacă se redesena cât era deschis Files, butonul de încărcare era înlocuit și fișierul ales se pierdea. Acum alegerea fișierului folosește un câmp care nu se redesenează, așa că importul pornește mereu și afișează „Citesc fișierul…” și rezumatul. Aceeași reparație s-a aplicat și la importul de backup din Setări.
+### Fără zoom
+Aplicația nu mai poate fi mărită cu două degete sau cu dublu-tap și nu se mai mărește singură când scrii într-un câmp. Ecranul rămâne fix, ca la o aplicație nativă.
+
 ## 1.15.5 · 13 decembrie 2026
 ### Rezultatul importului Earn
 După import se deschide ecranul „Import reușit”. Vezi perioada, câte recompense noi au intrat și câte erau deja importate și au fost sărite, mutările Spot ↔ Earn, pozițiile Earn și dacă s-a salvat copia de siguranță. Vezi și recompensele adăugate pe monedă și cantitățile aliniate, de la cât la cât. Dacă raportul era deja importat, ecranul spune „Nimic nou”. Cât se citește fișierul, apare „Citesc fișierul…”. Pe ecranul Earn rămâne un rezumat al ultimului import, cu data și ora.

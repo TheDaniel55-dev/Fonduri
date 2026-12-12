@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.15.5';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_VERSION = '1.15.6';            // aceeași cu VERSION din sw.js (verificat de teste)
   const APP_DATE = '13 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
@@ -627,7 +627,17 @@
   }
   function kv(k, v) { return '<div class="kv"><span>' + k + '</span><span class="m">' + v + '</span></div>'; }
   /* ----- Earn din rapoarte (1.15.0): datele vin din rapoartele exchange-ului, fără estimări ----- */
-  const earnInput = (label) => '<label class="btn ' + label[1] + ' block" style="cursor:pointer">' + ic('upload', 18, 2) + label[0] + '<input type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple data-a2="earnFiles" hidden></label>';
+  const earnInput = (label) => '<button class="btn ' + label[1] + ' block" data-a="earnPick">' + ic('upload', 18, 2) + label[0] + '</button>';
+  /* Alegerea fișierelor folosește un singur câmp, ținut în afara ecranului care se redesenează.
+     Altfel prețurile live redesenau ecranul cât era deschis Files, câmpul dispărea și fișierul ales se pierdea fără niciun mesaj. */
+  const filePick = document.createElement('input');
+  filePick.type = 'file'; filePick.hidden = true; filePick.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(filePick);
+  function pickFiles(accept, multiple, cb) {
+    filePick.accept = accept; filePick.multiple = !!multiple; filePick.value = '';
+    filePick.onchange = () => { const fs = Array.from(filePick.files || []); filePick.value = ''; if (fs.length) cb(fs); };
+    filePick.click();
+  }
   function earnDueCard() {
     const R = FC.earnReportSummary(S);
     if (!R || !R.due) return '';
@@ -885,7 +895,7 @@
       '<div class="field"><label for="f_ex">Ce exchange folosești pentru crypto?</label><input id="f_ex" class="input" name="exchange" list="exchs" value="' + esc(P.exchange) + '"><datalist id="exchs">' + EXCHS.map((b) => '<option value="' + b + '">').join('') + '</datalist></div>' +
       '<button class="btn primary block" type="submit" style="min-height:56px;font-size:16px">Începe</button></form>' +
       '<div class="card col" style="gap:10px"><span style="font-weight:600">Ai deja un backup?</span><span class="small muted" style="line-height:1.5">Importă-l și aplicația își ia singură numele, procentele și toate datele.</span>' +
-      '<label class="btn block" style="cursor:pointer">' + ic('upload', 18, 2) + 'Importă un fișier<input type="file" accept=".json,application/json" data-a2="import" hidden></label></div></main>';
+      '<button class="btn block" data-a="importPick">' + ic('upload', 18, 2) + 'Importă un fișier</button></div></main>';
   }
 
   /* ================= PAGINĂ: Setări ================= */
@@ -1009,7 +1019,7 @@
     const dataBody = '<span class="small soft" style="line-height:1.5">Datele stau doar pe telefonul ăsta. Exportă-le din când în când în Drive.</span>' +
       lbl('Amintește-mi de export după (zile)', '<input class="input" inputmode="numeric" value="' + s.exportRemindDays + '" data-a2="exportRemindDays">') +
       '<button class="btn primary block" data-a="sheet" data-s="export">' + ic('down', 18, 2) + 'Exportă</button>' +
-      '<label class="btn block" style="cursor:pointer">' + ic('upload', 18, 2) + 'Importă un fișier<input type="file" accept=".json,application/json" data-a2="import" hidden></label>' +
+      '<button class="btn block" data-a="importPick">' + ic('upload', 18, 2) + 'Importă un fișier</button>' +
       '<button class="btn danger block" data-a="wipe">Șterge toate datele</button>';
 
     const PY = s.pay;
@@ -1772,6 +1782,8 @@
     payMainSet: (d) => { S.settings.pay.mainCard = d.v; commit('Card principal: ' + d.v); render(); },
     payTest: () => { FC.payIngest(S, [{ id: 'test-' + FC.uid(), merchant: 'Plată de test', card: S.settings.pay.mainCard || 'Card de test', amount: '1,00 RON' }]); commit('Plată de test adăugată în De aprobat'); render(); },
     calcSet: (d) => { UI.form[d.k] = d.v; UI.full = true; render(); },
+    earnPick: () => pickFiles('.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', true, readEarnFiles),
+    importPick: () => pickFiles('.json,application/json', false, (fs) => importFile(fs[0])),
     earnApply: () => {
       const P = FC.earnImportPlan(S, earnParts || [], { alignCost: !!UI.form.alignCost });
       const key = P.first ? 'fonduri.backup.preEarn' : 'fonduri.backup.preImport';
@@ -2185,6 +2197,10 @@
     else if (S.settings.lock.enabled && hiddenAt && Date.now() - hiddenAt > (S.settings.lockAfterMin || 0) * 60000) showLock();
   });
 
+  /* fără zoom: aplicația stă fix pe ecran, ca o aplicație nativă (pinch și dublu-tap) */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
   /* ================= evenimente ================= */
   document.addEventListener('click', (ev) => {
     // pe calculator, câmpul de dată e invizibil peste etichetă: deschidem calendarul explicit
@@ -2240,7 +2256,6 @@
     if (el.dataset.bind === 'add.date' && UI.add) { UI.add.date = el.value; const l = document.getElementById('dateLbl'); if (l) l.textContent = dateShort(el.value); }
     if (!k) return;
     if (k === 'import') { if (el.files[0]) importFile(el.files[0]); el.value = ''; return; }
-    if (k === 'earnFiles') { const fs = Array.from(el.files || []); el.value = ''; if (fs.length) await readEarnFiles(fs); return; }
     if (k === 'earnAlign') { UI.form.alignCost = el.checked; render(); return; }
     if (k === 'addEur') { UI.add.eur = el.checked; render(); return; }
     if (k === 'addKeep') { UI.add.keepEur = el.checked; return; }

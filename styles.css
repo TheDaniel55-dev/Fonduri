@@ -200,3 +200,4 @@ details.why[open]>summary svg{transform:rotate(90deg)}
 .calc-per{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:end}
 [hidden]{display:none!important}
 
+html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
