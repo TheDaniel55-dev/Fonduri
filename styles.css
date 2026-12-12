@@ -199,3 +199,5 @@ details.why[open]>summary svg{transform:rotate(90deg)}
 .calc-tbl span:nth-child(4n+2),.calc-tbl span:nth-child(4n+3),.calc-tbl span:nth-child(4n){text-align:right}
 .calc-per{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:end}
 [hidden]{display:none!important}
+
+#earnDrop:empty::before{content:attr(data-ph);color:var(--muted,#8a8a99)}

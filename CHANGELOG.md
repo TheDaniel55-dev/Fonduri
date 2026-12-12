@@ -1,5 +1,9 @@
 # Change Log — Fonduri
 
+## 1.15.2 · 13 decembrie 2026
+### Fișierul raportului Earn, lipit din clipboard
+În fereastra „Lipește raportul Earn” e un chenar nou. În Files ții apăsat pe raport și alegi Copy, poți copia și ambele fișiere deodată. Apoi ții apăsat în chenar și alegi Paste. Aplicația citește fișierul Excel direct, la fel ca la „Încarc rapoartele”, și îți arată același rezumat înainte de import. Butonul „Lipesc din clipboard” încearcă întâi fișierul copiat, apoi textul copiat, apoi deschide chenarul.
+
 ## 1.15.1 · 13 decembrie 2026
 ### Raport Earn lipit din clipboard
 Lângă „Încarc rapoartele” e butonul „Lipesc din clipboard”. Copiezi rândurile raportului Earn (Time, Product, Type, Quantity, Coin), din tabel sau din previzualizarea fișierului, iar aplicația le citește direct din clipboard. Dacă telefonul nu permite citirea, se deschide un câmp în care lipești textul. Poți lipi Flexible și Locked unul după altul. Rândurile trec prin același rezumat ca fișierele și nu se dublează cu ce ai importat deja.
