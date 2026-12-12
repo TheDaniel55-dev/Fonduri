@@ -1,5 +1,11 @@
 # Change Log — Fonduri
 
+## 1.15.5 · 13 decembrie 2026
+### Rezultatul importului Earn
+După import se deschide ecranul „Import reușit”. Vezi perioada, câte recompense noi au intrat și câte erau deja importate și au fost sărite, mutările Spot ↔ Earn, pozițiile Earn și dacă s-a salvat copia de siguranță. Vezi și recompensele adăugate pe monedă și cantitățile aliniate, de la cât la cât. Dacă raportul era deja importat, ecranul spune „Nimic nou”. Cât se citește fișierul, apare „Citesc fișierul…”. Pe ecranul Earn rămâne un rezumat al ultimului import, cu data și ora.
+### Fără import din clipboard
+Butonul „Lipesc din clipboard” și scurtătura „Fonduri raport” au fost scoase. iPhone-ul nu dă aplicației fișierul copiat. Rapoartele se încarcă din „Încarc rapoartele”, cu unul sau mai multe fișiere deodată.
+
 ## 1.15.4 · 13 decembrie 2026
 ### Raportul Earn prin scurtătura „Fonduri raport”
 iPhone-ul nu dă aplicației fișierul copiat din Files, ci doar numele lui. Ca să lipești totuși fișierul, alegi raportul în Files, apoi Share → scurtătura „Fonduri raport”. Scurtătura transformă fișierul în text și îl copiază. În „Lipește raportul Earn” ții apăsat și alegi Paste, sau apeși „Lipesc din clipboard”. Aplicația recunoaște textul ca fișier Excel, poate fi și mai multe fișiere deodată, și deschide rezumatul obișnuit. Când lipirea aduce doar numele fișierului, mesajul spune asta și ce poți folosi în loc.

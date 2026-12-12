@@ -854,26 +854,6 @@
     }
     return out;
   }
-  /* Același raport, dar lipit ca text (copiat din tabel sau din previzualizarea fișierului).
-     Coloanele pot fi despărțite prin Tab, „;” sau doar prin spații. */
-  function parseEarnText(text, name) {
-    const re = /^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)\s+(Simple Earn (?:Flexible|Fixed|Locked)|Flexible|Locked|Fixed)\s+(Income|Subscribe|Redeem|Redemption)\s+([\d.,]+)\s+([A-Za-z0-9]{2,20})\s*$/i;
-    const aoa = String(text || '').replace(/\r/g, '').split('\n').map((line) => {
-      const l = line.trim();
-      if (!l) return [];
-      if (l.indexOf('\t') >= 0) return l.split('\t').map((c) => c.trim());
-      const m = l.match(re);
-      if (m) return [m[1], m[2], m[3], m[4], m[5].toUpperCase()];
-      if (l.indexOf(';') >= 0) return l.split(';').map((c) => c.trim());
-      return l.split(/\s{2,}/).map((c) => c.trim());
-    });
-    const isRow = (r) => r.length >= 5 && /^\d{4}-\d{2}-\d{2}/.test(r[0]);
-    if (aoa.some(isRow) && !aoa.some((r) => /^(time|data)$/i.test(r[0] || '') && r.some((c) => /^(coin|moned)/i.test(c)))) {
-      const i = aoa.findIndex(isRow);
-      aoa.splice(i, 0, ['Time', 'Product', 'Type', 'Quantity', 'Coin']);
-    }
-    return parseEarnSheet(aoa, name);
-  }
   const earnRid = (r) => [r.date, r.product, r.type, r.qty, r.coin].join('|');
   function earnHistPrice(state, coin, iso) {
     if (isStable(coin)) return 1;
@@ -962,7 +942,7 @@
         });
         plan.snapshot.coins.forEach((c) => { if (c.cum >= 0 && c.locked > 0) { const f = R.positions.find((x) => x.coin === c.coin && x.type === 'flexible'); if (f) f.cum = c.cum; } });
       }
-      R.imports = (R.imports || []).concat([{ at: now, from: plan.from, to: plan.to, rewards: plan.fresh.length, rows: plan.rows, snapshot: !!plan.snapshot }]).slice(-24);
+      R.imports = (R.imports || []).concat([{ at: now, from: plan.from, to: plan.to, rewards: plan.fresh.length, dupes: plan.dupes, rows: plan.rows, snapshot: !!plan.snapshot, fixes: plan.fixes.length, first: !!plan.first }]).slice(-24);
       state.earnReport = R;
       cryptoCheck(state);
     } catch (err) { const k = JSON.parse(keep); state.crypto = k.crypto; state.earn = k.earn; state.earnReport = k.earnReport; throw err; }
@@ -1644,7 +1624,7 @@
     balances, fundsTotal, incomeAlloc, incomeNeeded, makeTx, addTx, updateTx, deleteTx,
     cashSummary, addCash, exchangeEur,
     cryptoDeposit, cryptoTrade, cryptoConvert, convertAvailable, isStable, cryptoWithdraw, cryptoReward, cryptoEditEvent, cryptoDeleteEvent, cryptoCheck, cryptoReplay, cryptoValue,
-    earnAdd, earnLog, parseEarnSheet, parseEarnText, earnImportPlan, earnImportApply, earnReportSummary, earnHistPrice, rewardNeedsReview, classifyReward, cryptoHistory, cryptoEventLabel, earnSummary, savingsDeposit, savingsWithdraw, savingsBalance, accrueSavings,
+    earnAdd, earnLog, parseEarnSheet, earnImportPlan, earnImportApply, earnReportSummary, earnHistPrice, rewardNeedsReview, classifyReward, cryptoHistory, cryptoEventLabel, earnSummary, savingsDeposit, savingsWithdraw, savingsBalance, accrueSavings,
     runRecurring, periodStats, monthRange, monthsBack, feeReport, isExpense,
     payNorm, payRuleFor, payIsMain, payAmount, payIngest, payApprove, payRemember, payDismiss, payOverdue, defaultPay,
     netWorth, snapshot, worthSeries, validateBackup, exportRows, kindLabel,

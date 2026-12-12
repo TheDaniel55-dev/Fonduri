@@ -141,14 +141,3 @@ test('Import fără rânduri și fără solduri e refuzat, fără schimbări', (
   assert.equal(JSON.stringify(s), keep);
 });
 
-test('Raport lipit din clipboard: cu Tab, cu spații și cu separator de mii', () => {
-  const tab = 'Locked\nTime\tProduct\tType\tQuantity\tCoin\n2026-03-02 02:10:00\tSimple Earn Fixed\tIncome\t0.0001\tDOT\n';
-  const sp = '2026-03-03 05:25:00 Simple Earn Flexible Income 0.00000036 BNB\n2026-03-10 18:31:49 Simple Earn Flexible Subscribe 1,000,000.50 PEPE';
-  const a = FC.parseEarnText(tab), b = FC.parseEarnText(sp);
-  assert.equal(a.product, 'Locked'); assert.equal(a.rows.length, 1); assert.equal(a.rows[0].coin, 'DOT');
-  assert.equal(b.rows.length, 2); assert.equal(b.rows[1].qty, 1000000.5); assert.equal(b.rows[0].type, 'Income');
-  const s = FC.emptyState();
-  FC.earnImportApply(s, FC.earnImportPlan(s, [a, b]));
-  assert.equal(FC.earnImportPlan(s, [FC.parseEarnSheet(lockedSheet())]).fresh.length, 2, 'rândul lipit nu se dublează cu fișierul');
-  assert.equal(FC.parseEarnText('salut\nnimic aici').rows.length, 0);
-});
