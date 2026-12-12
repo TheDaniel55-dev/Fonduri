@@ -75,7 +75,8 @@
       crypto: [],      // depuneri, tranzacții, retrageri, recompense, poziții de start
       cash: [],        // bancnote și euro puși deoparte
       savings: [],     // contul de economii
-      earn: [],        // poziții Binance Earn
+      earn: [],        // poziții Binance Earn (până la 1.15.0; după primul raport rămân doar ca istoric)
+      earnReport: null, // Earn din rapoarte: ultimul raport, soldurile și perioada (1.15.0)
       recurring: [],   // plăți recurente
       shortcuts: [],   // scurtături salvate manual
       goals: [],       // obiective: { id, name, fund, target, by, done }
@@ -579,6 +580,7 @@
         const rate = leiPerUsd();
         stableUsd -= e.usd; stableLei -= e.usd * rate; withdrawnLei += e.lei;
       } else if (e.kind === 'reward') {
+        if (e.archived) return;                       // recompensă veche înlocuită de raport: rămâne doar în istoric
         const p = pos(e.coin); p.qty += e.qty; if (!rewardNeedsReview(e) && e.incomeClass !== 'correction') p.earnQty += e.qty;
       } else if (e.kind === 'costFix') {
         const p=pos(e.coin), rate=p.costUsd>1e-9?p.costLei/p.costUsd:leiPerUsd();
@@ -599,10 +601,11 @@
     });
     // recompensele Earn care curg zilnic și n-au fost încă trecute ca sumă reală
     const at = uptoISO ? new Date(uptoISO).getTime() : Date.now();
-    (state.earn || []).forEach((stored) => {
+    const reportMode = state.earnReport && state.earnReport.mode === 'report';
+    if (!reportMode) (state.earn || []).forEach((stored) => {
       const e = earnAt(state, stored, uptoISO);
       if (!e) return;
-      if (e.active === false || !e.start || e.start > (uptoISO || '9999')) return;
+      if (stored.archived || e.active === false || !e.start || e.start > (uptoISO || '9999')) return;
       const a = earnAccrued(e, at);
       if (a.acc > 0) { const p = pos(e.coin); p.qty += a.acc; p.earnQty += a.acc; p.earnLive = (p.earnLive || 0) + a.acc; }
     });
@@ -758,6 +761,7 @@
      sau scoate din ele ce ai vândut. Recompensele de până atunci rămân ca recompense estimate,
      iar ziua de plată a recompensei nu se mută. Rulează după fiecare salvare; dacă nu e nimic de mutat, nu face nimic. */
   function earnAutoSync(state, atMs) {
+    if (state.earnReport && state.earnReport.mode === 'report') return 0;   // Earn din rapoarte: nu se mai mută nimic singur
     const at = atMs || Date.now(), seen = [];
     let moved = 0;
     (state.earn || []).forEach((f) => {
@@ -803,6 +807,167 @@
     earnAutoSync(state);
     return f;
   }
+  /* ---------- Earn din rapoarte (1.15.0) ----------
+     Aplicația nu mai ghicește recompensele din APR. Le ia din rapoartele de pe exchange (Flexible și Locked):
+     Income = recompensă reală; Subscribe / Redeem = mutare între Spot și Earn (nu e venit).
+     Soldurile din Earn vin din tabelul „Solduri” (instantaneu), iar rândurile care apar în două rapoarte intră o singură dată. */
+  const toISO = (t) => { const m = String(t || '').trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/); return m ? m[1] + 'T' + m[2] : null; };
+  // „1,459,061.56” (exchange) și „0,15” (românesc) se citesc amândouă corect
+  const numOf = (v) => { if (typeof v === 'number') return v; const x = String(v == null ? '' : v).trim().replace(/\s/g, ''); if (x === '') return NaN; if (x.indexOf('.') < 0 && !/^\d{1,3}(,\d{3})+$/.test(x)) return parseFloat(x.replace(',', '.')); return parseFloat(x.replace(/,/g, '')); };
+  /* Citește un tabel (rânduri ca liste de celule). Recunoaște raportul original (Time, Product, Type, Quantity, Coin),
+     tabelul „Earn” și tabelul „Solduri” din fișierul de import. Antetul cu datele contului nu se citește. */
+  function parseEarnSheet(aoa, name) {
+    const rows = (aoa || []).map((r) => (r || []).map((c) => (c == null ? '' : String(c).trim())).filter((c, i, a) => c !== '' || a.slice(i).some((x) => x !== '')));
+    const clean = rows.map((r) => r.filter((c) => c !== ''));
+    const out = { rows: [], snapshot: null, period: null, product: null };
+    clean.forEach((r) => {
+      if (r.length === 1 && /^(Flexible|Locked)$/i.test(r[0])) out.product = /lock/i.test(r[0]) ? 'Locked' : 'Flexible';
+      const i = r.findIndex((c) => /^Period/i.test(c) || /^Perioad/i.test(c));
+      if (i >= 0 && r[i + 1]) { const m = r[i + 1].match(/(\d{4}-\d{2}-\d{2}).*?(\d{4}-\d{2}-\d{2})/); if (m) out.period = { from: m[1], to: m[2] }; }
+    });
+    const hi = clean.findIndex((r) => ['time', 'data'].includes((r[0] || '').toLowerCase()) && r.some((c) => /^(coin|moned)/i.test(c)));
+    if (hi >= 0) {
+      clean.slice(hi + 1).forEach((r) => {
+        if (r.length < 5) return;
+        const date = toISO(r[0]), q = numOf(r[3]), coin = String(r[4] || '').toUpperCase();
+        if (!date || !(q > 0) || !/^[A-Z0-9]{2,20}$/.test(coin)) return;
+        const product = /fixed|lock/i.test(r[1]) ? 'Locked' : 'Flexible';
+        const t = r[2].toLowerCase(), type = t.indexOf('income') >= 0 || t.indexOf('recompens') >= 0 ? 'Income' : t.indexOf('sub') === 0 || t.indexOf('intrare') === 0 ? 'Subscribe' : t.indexOf('rede') === 0 || t.indexOf('ieșire') === 0 || t.indexOf('iesire') === 0 ? 'Redeem' : null;
+        if (type) out.rows.push({ date, product, type, qty: q, coin });
+      });
+    }
+    const si = clean.findIndex((r) => /^moned/i.test(r[0] || '') && r.some((c) => /^total/i.test(c)));
+    if (si >= 0 || /^solduri/i.test(name || '')) {
+      const head = rows[rows.findIndex((r) => /^moned/i.test((r.find((c) => c !== '') || '')))] || [];
+      const col = (re) => head.findIndex((c) => re.test(c));
+      const C = { coin: col(/^moned/i), total: col(/^total/i), flex: col(/flexible/i), lock: col(/^earn locked/i), days: col(/zile/i), aprF: col(/apr flex/i), aprL: col(/apr lock/i), cum: col(/cumulat/i), avg: col(/pre[țt] mediu/i), date: col(/^data/i) };
+      const start = rows.indexOf(head) + 1, snap = [];
+      let at = null;
+      if (start > 0) rows.slice(start).forEach((r) => {
+        const coin = String(r[C.coin] || '').toUpperCase();
+        if (!/^[A-Z0-9]{2,20}$/.test(coin)) return;
+        const g = (k) => (C[k] >= 0 ? numOf(r[C[k]]) : NaN);
+        if (C.date >= 0 && toISO(r[C.date])) at = toISO(r[C.date]);
+        snap.push({ coin, total: g('total'), flex: g('flex') || 0, locked: g('lock') || 0, days: C.days >= 0 ? String(r[C.days] || '') : '', aprFlex: g('aprF'), aprLocked: g('aprL'), cum: g('cum'), avgUsd: g('avg') });
+      });
+      if (snap.length) out.snapshot = { at, coins: snap };
+    }
+    return out;
+  }
+  const earnRid = (r) => [r.date, r.product, r.type, r.qty, r.coin].join('|');
+  function earnHistPrice(state, coin, iso) {
+    if (isStable(coin)) return 1;
+    const h = state.hist && state.hist[coin]; if (!h) return null;
+    const d = String(iso).slice(0, 10);
+    if (h[d] != null) return h[d];
+    const keys = Object.keys(h).filter((k) => k <= d).sort();          // ziua dinainte, dacă lipsește chiar ziua
+    return keys.length ? h[keys[keys.length - 1]] : null;
+  }
+  /* Ce s-ar întâmpla la import, fără să salveze nimic. parts = rezultatele parseEarnSheet din toate fișierele. */
+  function earnImportPlan(state, parts, opt) {
+    opt = opt || {};
+    const all = [], seen = {}, have = {};
+    state.crypto.forEach((e) => { if (e.rid) have[e.rid] = 1; });
+    let from = null, to = null, snapshot = null;
+    const products = {};
+    parts.forEach((p) => {
+      if (p.product) products[p.product] = 1;
+      if (p.period) { if (!from || p.period.from < from) from = p.period.from; if (!to || p.period.to > to) to = p.period.to; }
+      if (p.snapshot) snapshot = p.snapshot;
+      p.rows.forEach((r) => { products[r.product] = 1; const k = earnRid(r); if (seen[k]) return; seen[k] = 1; all.push(r); });
+    });
+    all.sort((a, b) => (a.date < b.date ? -1 : 1));
+    if (all.length) { const d0 = all[0].date.slice(0, 10), d1 = all[all.length - 1].date.slice(0, 10); if (!from || d0 < from) from = d0; if (!to || d1 > to) to = d1; }
+    const income = all.filter((r) => r.type === 'Income'), fresh = income.filter((r) => !have[earnRid(r)]);
+    const moves = {};
+    all.filter((r) => r.type !== 'Income').forEach((r) => { const m = moves[r.coin] || (moves[r.coin] = { sub: 0, red: 0 }); if (r.type === 'Subscribe') m.sub += r.qty; else m.red += r.qty; });
+    const byCoin = {};
+    fresh.forEach((r) => { const c = byCoin[r.coin] || (byCoin[r.coin] = { qty: 0, n: 0, usd: 0 }); c.qty += r.qty; c.n++; const pr = earnHistPrice(state, r.coin, r.date); if (pr != null) c.usd += r.qty * pr; });
+    const first = !(state.earnReport && state.earnReport.mode === 'report');
+    // la trecerea pe rapoarte: recompensele estimate și diferențele de verificat dispar din calcule,
+    // iar cele confirmate rămân doar dacă sunt dinaintea perioadei raportului
+    const archive = first ? state.crypto.filter((e) => e.kind === 'reward' && !e.archived && e.src !== 'earnReport' && (e.est || rewardNeedsReview(e) || (from && (e.earnId || /earn/i.test(e.note || '')) && e.date.slice(0, 10) >= from))) : [];
+    const oldEarn = first ? (state.earn || []).filter((e) => e.active !== false) : [];
+    const fixes = [];
+    if (snapshot) {
+      const sim = JSON.parse(JSON.stringify(state));
+      archive.forEach((a) => { const x = sim.crypto.find((y) => y.id === a.id); if (x) x.archived = true; });
+      sim.earn.forEach((e) => { if (e.active !== false) e.archived = true; });
+      fresh.forEach((r) => sim.crypto.push({ id: 'x', kind: 'reward', date: r.date, coin: r.coin, qty: r.qty, confirmed: true }));
+      const rp = cryptoReplay(sim);
+      snapshot.coins.forEach((c) => {
+        if (!(c.total >= 0) || isNaN(c.total)) return;
+        if (isStable(c.coin)) { const cur = rp.stableUsd + ['USDT', 'USDC'].reduce((a, k) => a + (rp.coins[k] ? rp.coins[k].qty : 0), 0); if (Math.abs(cur - c.total) > 1e-8) fixes.push({ coin: c.coin, stable: true, from: cur, to: c.total }); return; }
+        const p = rp.coins[c.coin], cur = p ? p.qty : 0, avgNow = p && p.qty > 0 ? p.costUsd / p.qty : null;
+        const setAvg = c.avgUsd >= 0 && (opt.alignCost || !p || !(p.qty > 0));
+        if (Math.abs(cur - c.total) > 1e-10 || (setAvg && avgNow != null && Math.abs(avgNow - c.avgUsd) > Math.max(1e-12, c.avgUsd * 1e-6)) || (setAvg && avgNow == null))
+          fixes.push({ coin: c.coin, from: cur, to: c.total, avgFrom: avgNow, avgTo: setAvg ? c.avgUsd : null, isNew: !p || !(p.qty > 0) });
+      });
+    }
+    return { first, from, to, products: Object.keys(products), rows: all.length, income: income.length, fresh, dupes: income.length - fresh.length, byCoin, moves, snapshot, fixes, archive: archive.map((e) => e.id), oldEarn: oldEarn.map((e) => e.id), alignCost: !!opt.alignCost };
+  }
+  function earnImportApply(state, plan, nowISO) {
+    const now = nowISO || localISO();
+    if (!plan.rows && !plan.snapshot) throw new Error('În fișiere nu am găsit rânduri Earn sau solduri.');
+    const keep = JSON.stringify({ crypto: state.crypto, earn: state.earn, earnReport: state.earnReport });
+    try {
+      if (plan.first) {
+        plan.oldEarn.forEach((id) => { const e = state.earn.find((x) => x.id === id); if (!e) return; const before = JSON.parse(JSON.stringify(e)); e.active = false; e.auto = false; e.archived = true; e.stoppedAt = now; earnLog(state, e, 'archive', now, before); });
+        const ids = {}; plan.archive.forEach((id) => { ids[id] = 1; });
+        state.crypto.forEach((e) => { if (ids[e.id]) e.archived = true; });
+      }
+      plan.fresh.forEach((r) => {
+        const pr = earnHistPrice(state, r.coin, r.date);
+        const e = { id: uid(), kind: 'reward', src: 'earnReport', rid: earnRid(r), product: r.product, date: r.date, coin: r.coin, qty: r.qty, confirmed: true, note: 'Earn ' + r.product + ' (din raport)' };
+        if (pr != null) e.usd = Math.round(r.qty * pr * 1e8) / 1e8;
+        state.crypto.push(e);
+      });
+      const at = (plan.snapshot && plan.snapshot.at) || now;
+      plan.fixes.forEach((f) => {
+        if (f.stable) { const e = cryptoFixStable(state, f.to, at); e.note = 'Aliniat cu exchange-ul (import Earn)'; return; }
+        const e = cryptoFix(state, { coin: f.coin, qty: f.to, avgUsd: f.avgTo != null ? f.avgTo : null, date: at }); e.note = 'Aliniat cu exchange-ul (import Earn)';
+      });
+      const R = state.earnReport && state.earnReport.mode === 'report' ? state.earnReport : { mode: 'report', switchedAt: now, positions: [], snapshotAt: null, from: null, to: null, imports: [] };
+      if (plan.from && (!R.from || plan.from < R.from)) R.from = plan.from;
+      if (plan.to && (!R.to || plan.to > R.to)) R.to = plan.to;
+      if (plan.snapshot) {
+        R.snapshotAt = at;
+        R.positions = [];
+        plan.snapshot.coins.forEach((c) => {
+          if (c.flex > 0) R.positions.push({ coin: c.coin, type: 'flexible', qty: c.flex, apr: c.aprFlex >= 0 ? c.aprFlex / 100 : null, cum: c.locked > 0 ? null : (c.cum >= 0 ? c.cum : null) });
+          if (c.locked > 0) {
+            const m = String(c.days || '').match(/(\d+)\s*\/\s*(\d+)/), end = m ? localISO(new Date(new Date(at).getTime() + (m[2] - m[1]) * 864e5)).slice(0, 10) : null;
+            R.positions.push({ coin: c.coin, type: 'locked', qty: c.locked, apr: c.aprLocked >= 0 ? c.aprLocked / 100 : null, days: c.days || '', end });
+          }
+        });
+        plan.snapshot.coins.forEach((c) => { if (c.cum >= 0 && c.locked > 0) { const f = R.positions.find((x) => x.coin === c.coin && x.type === 'flexible'); if (f) f.cum = c.cum; } });
+      }
+      R.imports = (R.imports || []).concat([{ at: now, from: plan.from, to: plan.to, rewards: plan.fresh.length, rows: plan.rows, snapshot: !!plan.snapshot }]).slice(-24);
+      state.earnReport = R;
+      cryptoCheck(state);
+    } catch (err) { const k = JSON.parse(keep); state.crypto = k.crypto; state.earn = k.earn; state.earnReport = k.earnReport; throw err; }
+    return state.earnReport;
+  }
+  /* Ce arată ecranul Earn: ultimul raport, recompensele reale pe monedă și pe lună, soldurile din instantaneu. */
+  function earnReportSummary(state) {
+    const R = state.earnReport && state.earnReport.mode === 'report' ? state.earnReport : null;
+    if (!R) return null;
+    const rate = state.fx.usdRon || 4.8, price = (c) => (isStable(c) ? 1 : (state.prices[c] && state.prices[c].p) || null);
+    const rewards = state.crypto.filter((e) => e.kind === 'reward' && e.src === 'earnReport' && !e.archived);
+    const coins = {}, months = {};
+    rewards.forEach((e) => {
+      const usd = e.usd != null ? e.usd : (earnHistPrice(state, e.coin, e.date) || price(e.coin) || 0) * e.qty;   // fără istoric: prețul de acum
+      const c = coins[e.coin] || (coins[e.coin] = { coin: e.coin, qty: 0, usd: 0, n: 0 }); c.qty += e.qty; c.usd += usd; c.n++;
+      const m = e.date.slice(0, 7), mm = months[m] || (months[m] = { ym: m, usd: 0, n: 0 }); mm.usd += usd; mm.n++;
+    });
+    const positions = (R.positions || []).map((p) => { const pr = price(p.coin); return Object.assign({}, p, { valueUsd: pr != null ? p.qty * pr : null }); });
+    const totalUsd = Object.values(coins).reduce((a, c) => a + c.usd, 0);
+    const d = new Date(), prevEnd = localISO(new Date(d.getFullYear(), d.getMonth(), 0)).slice(0, 10);
+    const monthNames = ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'];
+    const due = !R.to || R.to < prevEnd;
+    return { report: R, coins: Object.values(coins).sort((a, b) => b.usd - a.usd), months: Object.values(months).sort((a, b) => (a.ym < b.ym ? 1 : -1)), positions,
+      positionsUsd: positions.reduce((a, p) => a + (p.valueUsd || 0), 0), totalUsd, totalLei: totalUsd * rate, due, dueMonth: monthNames[new Date(d.getFullYear(), d.getMonth() - 1, 1).getMonth()] };
+  }
   function rewardNeedsReview(e) {
     return e.kind === 'reward' && !!e.earnId && !e.confirmed && !e.incomeClass;
   }
@@ -824,7 +989,9 @@
   function cryptoEventLabel(e) {
     if(e.kind==='costFix')return 'Corectură preț mediu';
     if (e.kind === 'convert') return 'Convert ' + e.from + ' → ' + e.coin;
-    if (e.kind === 'earnMove') return { add: 'Intrare în Earn', stop: 'Ieșire din Earn', transfer: 'Transfer Spot ↔ Earn', correction: 'Corectură Earn', reward: 'Sold Earn confirmat', legacy: 'Earn: ultimul sold din backup', checkpoint: 'Actualizare bază Earn', auto: e.delta < 0 ? 'Auto-subscribe: scos din Earn' : 'Auto-subscribe: mutat din Spot în Earn', autoOn: 'Auto-subscribe pornit', autoOff: 'Auto-subscribe oprit' }[e.action] || 'Operațiune Earn';
+    if (e.kind === 'earnMove') return { add: 'Intrare în Earn', stop: 'Ieșire din Earn', transfer: 'Transfer Spot ↔ Earn', correction: 'Corectură Earn', reward: 'Sold Earn confirmat', legacy: 'Earn: ultimul sold din backup', checkpoint: 'Actualizare bază Earn', auto: e.delta < 0 ? 'Auto-subscribe: scos din Earn' : 'Auto-subscribe: mutat din Spot în Earn', autoOn: 'Auto-subscribe pornit', autoOff: 'Auto-subscribe oprit', archive: 'Earn vechi oprit (trecut pe rapoarte)' }[e.action] || 'Operațiune Earn';
+    if (e.kind === 'reward' && e.archived) return 'Recompensă veche (înlocuită de raport)';
+    if (e.kind === 'reward' && e.src === 'earnReport') return 'Recompensă Earn ' + (e.product === 'Locked' ? 'Locked' : 'Flexible');
     return { deposit: 'Depunere', trade: e.side === 'sell' ? 'Vânzare' : 'Cumpărare', withdraw: 'Retragere', reward: rewardNeedsReview(e) ? 'Diferență Earn de verificat' : e.incomeClass === 'correction' ? 'Corectură import Earn' : e.est ? 'Recompensă Earn estimată' : 'Recompensă', open: 'Poziție inițială', openStable: 'Dolari inițiali', fix: 'Corectură monedă', fixStable: 'Corectură dolari', fixLei: 'Corectură lei investiți', classification: 'Clasificare diferență veche' }[e.kind] || e.kind;
   }
 
@@ -997,10 +1164,10 @@
     const price = (c) => (c === 'USDT' || c === 'USDC' ? 1 : (state.prices[c] && state.prices[c].p) || 0);
     let interest = 0, earnLei = 0, earnEstimatedLei = 0, reviewCount = 0;
     state.savings.forEach((e) => { if (e.kind === 'interest' && e.date >= fromISO && e.date < toISO) interest += e.amount; });
-    state.crypto.forEach((e) => { if (e.kind === 'reward' && e.date >= fromISO && e.date < toISO) { if (rewardNeedsReview(e)) reviewCount++; else if (e.est) earnEstimatedLei += e.qty * price(e.coin) * rate; else if (e.incomeClass !== 'correction') earnLei += e.qty * price(e.coin) * rate; } });
+    state.crypto.forEach((e) => { if (e.kind === 'reward' && !e.archived && e.date >= fromISO && e.date < toISO) { if (rewardNeedsReview(e)) reviewCount++; else if (e.est) earnEstimatedLei += e.qty * price(e.coin) * rate; else if (e.incomeClass !== 'correction') earnLei += (e.src === 'earnReport' && e.usd != null ? e.usd : e.qty * price(e.coin)) * rate; } });
     const a = new Date(fromISO).getTime(), b = Math.min(Date.now(), new Date(toISO).getTime());
     if (b > a) (state.earn || []).forEach((e) => {
-      if (e.active === false) return;
+      if (e.active === false || e.archived) return;
       const q = Math.max(0, earnAccrued(e, b).acc - earnAccrued(e, a).acc);
       earnEstimatedLei += q * price(e.coin) * rate;
     });
@@ -1009,7 +1176,9 @@
   function passiveYearEstimate(state) {
     const s = state.settings.savings, rate = state.fx.usdRon || 4.8;
     const sav = savingsBalance(state) * (Math.pow(1 + s.apr * (1 - s.tax) / 12, 12) - 1);
-    const earn = earnSummary(state).reduce((x, e) => x + (e.yearUsd || 0), 0) * rate;
+    const R = state.earnReport && state.earnReport.mode === 'report' ? state.earnReport : null;
+    const pr = (c) => (isStable(c) ? 1 : (state.prices[c] && state.prices[c].p) || 0);
+    const earn = (R ? (R.positions || []).reduce((x, p) => x + p.qty * pr(p.coin) * (p.apr || 0), 0) : earnSummary(state).reduce((x, e) => x + (e.yearUsd || 0), 0)) * rate;
     return { savings: r2(sav), earn: r2(earn), total: r2(sav + earn) };
   }
 
@@ -1455,7 +1624,7 @@
     balances, fundsTotal, incomeAlloc, incomeNeeded, makeTx, addTx, updateTx, deleteTx,
     cashSummary, addCash, exchangeEur,
     cryptoDeposit, cryptoTrade, cryptoConvert, convertAvailable, isStable, cryptoWithdraw, cryptoReward, cryptoEditEvent, cryptoDeleteEvent, cryptoCheck, cryptoReplay, cryptoValue,
-    earnAdd, earnLog, rewardNeedsReview, classifyReward, cryptoHistory, cryptoEventLabel, earnSummary, savingsDeposit, savingsWithdraw, savingsBalance, accrueSavings,
+    earnAdd, earnLog, parseEarnSheet, earnImportPlan, earnImportApply, earnReportSummary, earnHistPrice, rewardNeedsReview, classifyReward, cryptoHistory, cryptoEventLabel, earnSummary, savingsDeposit, savingsWithdraw, savingsBalance, accrueSavings,
     runRecurring, periodStats, monthRange, monthsBack, feeReport, isExpense,
     payNorm, payRuleFor, payIsMain, payAmount, payIngest, payApprove, payRemember, payDismiss, payOverdue, defaultPay,
     netWorth, snapshot, worthSeries, validateBackup, exportRows, kindLabel,

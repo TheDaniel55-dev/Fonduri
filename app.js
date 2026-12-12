@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.14.0';            // aceeași cu VERSION din sw.js (verificat de teste)
-  const APP_DATE = '12 decembrie 2026';
+  const APP_VERSION = '1.15.0';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_DATE = '13 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
 
@@ -294,7 +294,7 @@
       '<div class="row" style="gap:8px">' +
       '<button class="icon-btn" data-a="discreet" aria-label="' + (S.settings.discreet ? 'Arată sumele' : 'Ascunde sumele') + '">' + ic(S.settings.discreet ? 'eyeOff' : 'eye', 20) + '</button>' +
       '<button class="icon-btn" data-a="page" data-p="settings" aria-label="Setări">' + ic('gear', 20) + '</button></div></header>' +
-      (exportChip ? '<div class="row">' + exportChip + '</div>' : '') + inboxCard() +
+      (exportChip ? '<div class="row">' + exportChip + '</div>' : '') + inboxCard() + earnDueCard() +
       (H.hero ? '<section class="hero">' +
       '<svg class="dial" aria-hidden="true" width="260" height="260" viewBox="0 0 260 260"><circle cx="130" cy="130" r="124" fill="none" stroke="rgba(255,255,255,.10)"/><circle cx="130" cy="130" r="96" fill="none" stroke="rgba(255,255,255,.10)"/><circle cx="130" cy="130" r="110" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="6" stroke-dasharray="1.5 9"/><circle cx="130" cy="130" r="68" fill="none" stroke="rgba(255,255,255,.08)"/></svg>' +
       '<span class="small" style="color:rgba(248,247,244,.78)">Bani disponibili' + (allF ? '' : ', ' + avail.length + ' fonduri') + '</span>' +
@@ -626,7 +626,38 @@
     if (UI.tab === 'invest' && UI.invSeg === 'report' && !UI.page && !UI.sheet) render();
   }
   function kv(k, v) { return '<div class="kv"><span>' + k + '</span><span class="m">' + v + '</span></div>'; }
+  /* ----- Earn din rapoarte (1.15.0): datele vin din rapoartele exchange-ului, fără estimări ----- */
+  const earnInput = (label) => '<label class="btn ' + label[1] + ' block" style="cursor:pointer">' + ic('upload', 18, 2) + label[0] + '<input type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple data-a2="earnFiles" hidden></label>';
+  function earnDueCard() {
+    const R = FC.earnReportSummary(S);
+    if (!R || !R.due) return '';
+    return '<section class="card col" style="gap:8px;border-color:rgba(227,179,65,.4)"><b>Încarcă raportul Earn pentru ' + esc(R.dueMonth) + '</b>' +
+      '<span class="small soft" style="line-height:1.5">Din ' + esc(EXCH()) + ' exportă istoricul Earn Flexible și Locked pe luna trecută și alege ambele fișiere deodată.' + (R.report.to ? ' Ultimul raport ajunge până pe ' + esc(dmy(R.report.to)) + '.' : '') + '</span>' + earnInput(['Încarc rapoartele', 'primary']) + '</section>';
+  }
+  const dmy = (d) => String(d || '').slice(0, 10).split('-').reverse().join('.');
+  function earnReportBody(R) {
+    const tile = (label, val, sub) => '<div class="col" style="background:var(--bg);border-radius:16px;padding:10px 12px;gap:2px"><span class="tiny muted">' + label + '</span><span class="m green" style="font-size:17px;font-weight:600">' + val + '</span>' + (sub ? '<span class="tiny soft m">' + sub + '</span>' : '') + '</div>';
+    const rep = R.report, last = (rep.imports || [])[rep.imports.length - 1];
+    const pos = R.positions.slice().sort((a, b) => (b.valueUsd || 0) - (a.valueUsd || 0));
+    const pre = (() => { try { return localStorage.getItem('fonduri.backup.preEarn') ? 1 : 0; } catch (e) { return 0; } })();
+    return '<section class="card col" style="gap:12px;border-radius:28px;padding:20px"><span class="small muted">În Earn' + (rep.snapshotAt ? ', la ' + esc(dmy(rep.snapshotAt)) : '') + '</span><span class="big m" style="font-size:40px">' + bigM(R.positionsUsd * (S.fx.usdRon || 4.8)) + '</span>' + (curSub() ? '<span class="small soft m">' + cs(R.positionsUsd * (S.fx.usdRon || 4.8)) + '</span>' : '') +
+      '<div class="grid2">' + tile('Recompense din rapoarte', '+' + cmU(R.totalUsd), R.coins.length + ' monede') + tile('Perioada', (rep.from ? dmy(rep.from) : '–'), 'până pe ' + (rep.to ? dmy(rep.to) : '–')) + '</div>' +
+      '<span class="tiny muted" style="line-height:1.5">Fără estimări: recompensele vin doar din rapoartele ' + esc(EXCH()) + ', la valoarea din ziua în care le-ai primit. Soldurile sunt cele din ultimul instantaneu' + (last ? '; ultimul import pe ' + esc(dmy(last.at)) : '') + '.</span>' +
+      earnInput(['Încarc raport Earn', '']) + '<button class="btn block" data-a="page" data-p="cryptoHistory">Istoric crypto și Earn</button></section>' +
+      (pos.length ? '<div class="card tight">' + pos.map((p) => '<div class="list-row"><span class="badge" style="background:color-mix(in srgb,var(--act) 22%,transparent);color:var(--actTxt)">' + esc(p.coin.slice(0, 4)) + '</span>' +
+        '<span class="grow"><span class="t">' + qty(+p.qty.toFixed(8)) + ' ' + esc(p.coin) + '</span><span class="s">' + (p.type === 'locked' ? 'Locked' + (p.days ? ' ' + esc(p.days) + ' zile' : '') + (p.end ? ', până pe ' + esc(dmy(p.end)) : '') : 'Flexible') + (p.apr != null ? ', APR ' + fmt(p.apr * 100, 2) + '%' : '') + '</span>' +
+        (p.cum != null ? '<span class="s m">dobândă cumulată ' + qty(+p.cum.toFixed(8)) + '</span>' : '') + '</span>' +
+        '<span class="v m">' + (p.valueUsd != null ? cmU(p.valueUsd) : '–') + '</span></div>').join('') + '</div>' : '<div class="card empty">Fără solduri Earn în ultimul instantaneu.</div>') +
+      (R.coins.length ? '<section class="card col" style="gap:6px"><h2 style="font-size:17px">Recompense reale pe monedă</h2>' + R.coins.map((c) => kv(esc(c.coin) + ' <span class="tiny muted">' + c.n + '×</span>', '+' + qty(+c.qty.toFixed(8)) + ' · ' + cmU(c.usd))).join('') + '</section>' : '') +
+      (R.months.length ? '<section class="card col" style="gap:6px"><h2 style="font-size:17px">Pe lună</h2>' + R.months.map((m) => kv(cap(MONTHS[+m.ym.slice(5) - 1]) + ' ' + m.ym.slice(0, 4), '+' + cmU(m.usd))).join('') + '</section>' : '') +
+      (pre ? '<button class="link small" data-a="earnRestore" style="text-align:left">Restaurează copia de dinainte de trecerea pe rapoarte</button>' : '');
+  }
   function earnBody() {
+    const RS = FC.earnReportSummary(S);
+    if (RS) return earnReportBody(RS);
+    return '<section class="card col" style="gap:8px;border-color:color-mix(in srgb,var(--act) 45%,transparent)"><b>Earn nou: din rapoarte, fără estimări</b><span class="small soft" style="line-height:1.5">Încarcă rapoartele Earn (Flexible și Locked) sau fișierul de import pregătit. Înainte de schimbare aplicația face o copie a datelor, iar Earn-ul de acum rămâne doar ca istoric.</span>' + earnInput(['Încarc rapoartele', 'primary']) + '</section>' + earnBodyOld();
+  }
+  function earnBodyOld() {
     const list = FC.earnSummary(S);
     const sum = (k) => list.reduce((x, e) => x + (e[k] || 0), 0);
     const totUsd = sum('valueUsd'), totLei = sum('valueLei'), yearUsd = sum('yearUsd'), rewUsd = sum('rewardUsd'), todayUsd = sum('todayUsd');
@@ -823,7 +854,7 @@
     if ((F === 'all' || F === 'pas') && !C) {
       const pas = [];
       S.savings.forEach((e) => { if (e.kind === 'interest') pas.push({ date: e.date, _p: { title: 'Dobândă ' + S.settings.savings.name, sub: (e.est ? 'estimată, ' : '') + 'rămâne în cont', amount: e.amount, unit: ' lei' } }); });
-      S.crypto.forEach((e) => { if (e.kind === 'reward' && !FC.rewardNeedsReview(e) && e.incomeClass !== 'correction') pas.push({ date: e.date, _p: { title: 'Recompensă ' + e.coin, sub: e.note || 'Earn', amount: e.qty, unit: ' ' + e.coin, q: true } }); });
+      S.crypto.forEach((e) => { if (e.kind === 'reward' && !e.archived && !FC.rewardNeedsReview(e) && e.incomeClass !== 'correction') pas.push({ date: e.date, _p: { title: 'Recompensă ' + e.coin, sub: e.note || 'Earn', amount: e.qty, unit: ' ' + e.coin, q: true } }); });
       pas.forEach((x) => { if (!q || (x._p.title + ' ' + x._p.sub).toLowerCase().indexOf(q) >= 0) list.push(x); });
     }
     if (F === 'pas') list = list.filter((x) => x._p);
@@ -1160,6 +1191,36 @@
       '<span class="tiny muted">Unde merg cei ' + lei(r.need, 2) + ':</span><div class="split-grid">' + splitRows(r.alloc) + '</div>' + negNote);
   }
 
+  /* --- import Earn: rezumatul de dinainte de salvare --- */
+  let earnParts = null;
+  function earnImportSheet() {
+    const F = UI.form, P = FC.earnImportPlan(S, earnParts || [], { alignCost: !!F.alignCost });
+    const coins = Object.keys(P.byCoin);
+    const fx = (f) => '<div class="row small" style="gap:8px"><b style="min-width:52px">' + esc(f.coin) + '</b><span class="soft m" style="flex:1">' + (f.stable ? usd(f.from) + ' → ' + usd(f.to) : qty(+f.from.toFixed(8)) + ' → ' + qty(+f.to.toFixed(8))) + (f.avgTo != null ? '<br><span class="tiny muted">preț mediu ' + (f.avgFrom != null ? fmtSmall(f.avgFrom, smallDec(f.avgFrom)) + ' → ' : '') + fmtSmall(f.avgTo, smallDec(f.avgTo)) + ' $</span>' : '') + '</span>' + (f.isNew ? '<span class="tiny muted">nouă</span>' : '') + '</div>';
+    const body = '<div class="card col" style="gap:6px">' + kv('Perioada', (P.from ? dmy(P.from) : '–') + ' – ' + (P.to ? dmy(P.to) : '–')) + kv('Rapoarte', P.products.join(' + ') || '–') +
+      kv('Recompense noi', String(P.fresh.length)) + (P.dupes ? kv('Deja importate', String(P.dupes)) : '') + kv('Mutări Spot ↔ Earn', String(P.rows - P.income) + ' (nu sunt venit)') + '</div>' +
+      (P.products.length === 1 && !P.snapshot ? '<span class="small" style="color:var(--warn,#e3b341);line-height:1.5">Ai ales doar raportul ' + esc(P.products[0]) + '. Recompensele ' + (P.products[0] === 'Locked' ? 'Flexible' : 'Locked') + ' sunt în celălalt fișier.</span>' : '') +
+      (coins.length ? '<div class="card col" style="gap:6px">' + coins.map((c) => kv(esc(c), '+' + qty(+P.byCoin[c].qty.toFixed(8)) + (P.byCoin[c].usd ? ' · ' + cmU(P.byCoin[c].usd) : ''))).join('') + '</div>' : '') +
+      (P.first ? '<div class="card col" style="gap:6px"><b>Trecerea pe rapoarte</b><span class="small soft" style="line-height:1.5">Se opresc ' + P.oldEarn.length + ' poziții Earn vechi (APR, auto-subscribe, estimări); rămân în istoric. ' + P.archive.length + ' recompense estimate sau diferențe vechi ies din calcule și rămân în istoric ca „înlocuite de raport”. Recompensele confirmate de dinainte de ' + (P.from ? dmy(P.from) : 'raport') + ' rămân.</span></div>' : '') +
+      (P.snapshot ? '<div class="card col" style="gap:8px"><b>Aliniez cantitățile cu ' + esc(EXCH()) + '</b><span class="tiny muted">Diferența intră ca corectură, nu ca venit.' + (P.snapshot.at ? ' Instantaneu din ' + esc(dmy(P.snapshot.at)) + ' ' + esc(P.snapshot.at.slice(11, 16)) + '.' : '') + '</span>' +
+        (P.fixes.length ? P.fixes.map(fx).join('') : '<span class="small soft">Cantitățile sunt deja la fel.</span>') +
+        '<label class="switch"><span>Aliniază și prețul mediu cu ' + esc(EXCH()) + '</span><input type="checkbox" data-a2="earnAlign"' + (F.alignCost ? ' checked' : '') + '></label>' +
+        '<span class="tiny muted">' + P.snapshot.coins.reduce((a, c) => a + (c.flex > 0) + (c.locked > 0), 0) + ' poziții Earn intră ca solduri.</span></div>' : '') +
+      '<div class="card col" style="gap:8px"><b>Backup</b><span class="small soft" style="line-height:1.5">Păstrez automat o copie pe telefon înainte de import' + (P.first ? ', cu buton de restaurare în Earn' : '') + '. Pentru siguranță, exportă și un backup cu parolă.</span><button type="button" class="btn block" data-a="exportEnc">' + ic('shield', 18, 2) + 'Backup cu parolă acum</button></div>';
+    return sheetWrap('Import Earn', '<div class="col" style="gap:14px">' + body + '<button type="button" class="btn primary block" data-a="earnApply"' + (P.fresh.length || P.snapshot ? '' : ' disabled') + '>' + (P.first ? 'Trec pe rapoarte și import' : 'Import') + '</button></div>', { cancel: 'Anulează' });
+  }
+  async function readEarnFiles(files) {
+    if (typeof XLSX === 'undefined') throw new Error('Cititorul de Excel nu s-a încărcat. Deschide aplicația o dată cu internet.');
+    const parts = [];
+    for (const f of files) {
+      const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: 'array' });
+      wb.SheetNames.forEach((n) => { parts.push(FC.parseEarnSheet(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }), n)); });
+    }
+    if (!parts.some((p) => p.rows.length || p.snapshot)) throw new Error('Nu am găsit rânduri Earn în fișiere. Alege rapoartele Earn Flexible / Locked sau fișierul de import.');
+    earnParts = parts;
+    openSheet('earnImport', { alignCost: false });
+  }
+
   /* --- Convert (ca pe exchange): o monedă direct în alta, fără comision separat --- */
   function convertSheet() {
     const F = UI.form, A = UI.args;
@@ -1390,6 +1451,7 @@
     if (s === 'savCalc') return savCalcSheet();
     if (s === 'incCalc') return incCalcSheet();
     if (s === 'convert') return convertSheet();
+    if (s === 'earnImport') return earnImportSheet();
     if (s === 'inbox') return inboxSheet();
     if (s === 'payRule') return payRuleSheet();
     if (s === 'savSet') return formSheet('Soldul real din cont', field('Sold acum (lei)', 'amount', FC.savingsBalance(S) || '', 'inputmode="decimal" required') + '<span class="small muted" style="line-height:1.5">Pui cifra din aplicația băncii. Nu mută bani din fonduri, doar corectează soldul.</span>', 'Salvează', 'savSet');
@@ -1687,6 +1749,20 @@
     payMainSet: (d) => { S.settings.pay.mainCard = d.v; commit('Card principal: ' + d.v); render(); },
     payTest: () => { FC.payIngest(S, [{ id: 'test-' + FC.uid(), merchant: 'Plată de test', card: S.settings.pay.mainCard || 'Card de test', amount: '1,00 RON' }]); commit('Plată de test adăugată în De aprobat'); render(); },
     calcSet: (d) => { UI.form[d.k] = d.v; UI.full = true; render(); },
+    earnApply: () => {
+      const P = FC.earnImportPlan(S, earnParts || [], { alignCost: !!UI.form.alignCost });
+      const key = P.first ? 'fonduri.backup.preEarn' : 'fonduri.backup.preImport';
+      try { localStorage.setItem(key, JSON.stringify(S)); } catch (e) {
+        if (!UI.form.noCopyOk) { UI.form.noCopyOk = true; return toast('Nu am loc pe telefon pentru copia automată. Exportă backup-ul cu parolă, apoi apasă din nou Import.', true); }
+      }
+      FC.earnImportApply(S, P);
+      earnParts = null; closeSheet(); commit((P.first ? 'Earn trecut pe rapoarte. ' : '') + P.fresh.length + ' recompense importate' + (P.fixes.length ? ', ' + P.fixes.length + ' monede aliniate' : ''));
+      UI.tab = 'invest'; UI.invSeg = 'earn'; render();
+    },
+    earnRestore: () => ask('Revin la datele de dinainte de trecerea pe rapoarte? Tot ce ai salvat de atunci se pierde.', 'Restaurează', () => {
+      const raw = localStorage.getItem('fonduri.backup.preEarn'); if (!raw) return toast('Nu mai există copia.', true);
+      const st = FC.validateBackup(JSON.parse(raw)); st.settings.lock = S.settings.lock; S = st; commit('Datele de dinainte de import au revenit'); render();
+    }),
     incCalc: () => openSheet('incCalc', { mode: 'simple', target: '', fund: EXP(), base: '', baseType: INC()[0], restType: INC()[INC().length - 1] }),
     savCalc: () => { const s = S.settings.savings, b = Math.round(FC.savingsBalance(S) || 0); openSheet('savCalc', { mode: 'earn', rate: numIn(+(s.apr * 100).toFixed(4)), tax: numIn(+(s.tax * 100).toFixed(2)), amt: b ? String(b) : '500', start: b ? String(b) : '0', dep: '50', freq: 'm', n: '2', unit: 'y', gmode: 'income', want: '50', per: 'week', target: '5000', tview: 'y' }); },
     catDel: (d) => ask('Ștergi categoria „' + d.c + '”? Tranzacțiile vechi o păstrează.', 'Șterge', () => { S.settings.categories = S.settings.categories.filter((c) => c !== d.c); commit(); render(); }),
@@ -2138,6 +2214,8 @@
     if (el.dataset.bind === 'add.date' && UI.add) { UI.add.date = el.value; const l = document.getElementById('dateLbl'); if (l) l.textContent = dateShort(el.value); }
     if (!k) return;
     if (k === 'import') { if (el.files[0]) importFile(el.files[0]); el.value = ''; return; }
+    if (k === 'earnFiles') { const fs = Array.from(el.files || []); el.value = ''; if (fs.length) await readEarnFiles(fs); return; }
+    if (k === 'earnAlign') { UI.form.alignCost = el.checked; render(); return; }
     if (k === 'addEur') { UI.add.eur = el.checked; render(); return; }
     if (k === 'addKeep') { UI.add.keepEur = el.checked; return; }
     if (k === 'addSc') { UI.add.saveSc = el.checked; render(); return; }
@@ -2216,7 +2294,7 @@
       funds:Object.keys(b).map(name=>({name,balance:b[name]})),
       coins:Object.values(rp.coins).filter(c=>c.qty>0).map(c=>({coin:c.coin,qty:Math.max(0,c.qty-(c.earnLive||0)),costUsd:c.costUsd,costLei:c.costLei})),
       stableUsd:rp.stableUsd,stableLei:rp.stableLei,netInvestedLei:rp.depositedLei-rp.withdrawnLei,
-      earn:S.earn.filter(e=>e.active!==false).map(e=>({coin:e.coin,qty:e.qty,apr:e.apr,type:e.type,start:e.start,end:e.end||null}))};
+      earn:(S.earnReport&&S.earnReport.mode==='report'?(S.earnReport.positions||[]).map(p=>({coin:p.coin,qty:p.qty,apr:p.apr||0,type:p.type,start:S.earnReport.snapshotAt,end:p.end||null})):S.earn.filter(e=>e.active!==false).map(e=>({coin:e.coin,qty:e.qty,apr:e.apr,type:e.type,start:e.start,end:e.end||null})))};
   };
   if (S.settings.lock.enabled && S.settings.lock.credId) showLock(); else afterUnlock();
 

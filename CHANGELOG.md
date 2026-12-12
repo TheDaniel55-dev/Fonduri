@@ -1,5 +1,15 @@
 # Change Log — Fonduri
 
+## 1.15.0 · 13 decembrie 2026
+### Earn din rapoarte, fără estimări
+Earn nu mai calculează recompense din APR și nu mai are auto-subscribe. În Investiții → Earn încarci rapoartele Earn Flexible și Locked de pe exchange, amândouă deodată, sau un fișier de import pregătit. Income devine recompensă reală, cu data exactă și cu valoarea din ziua în care ai primit-o, luată din istoricul prețurilor. Subscribe și Redeem sunt mutări între Spot și Earn, nu venit. Un rând care apare în două rapoarte intră o singură dată.
+Ecranul Earn arată soldurile din ultimul instantaneu, perioada rapoartelor, recompensele reale pe monedă și pe lună și dobânda cumulată. Antetul rapoartelor, cu datele contului, nu se citește și nu se salvează.
+### Trecerea pe rapoarte, cu backup
+La primul import, pozițiile Earn vechi se opresc și rămân doar în istoric. Recompensele estimate și diferențele vechi de verificat ies din calcule și apar în istoric ca „înlocuite de raport”. Recompensele confirmate de dinaintea perioadei raportului rămân. Înainte de schimbare aplicația păstrează o copie a datelor pe telefon, cu buton de restaurare în Earn, și îți propune un backup cu parolă.
+Dacă fișierul are și tabelul Solduri, cantitățile de monede se aliniază cu exchange-ul printr-o corectură, nu ca venit. Prețul mediu se aliniază doar dacă bifezi asta. Backup-urile vechi se încarcă la fel ca înainte.
+### Memento lunar
+La început de lună, pe Acasă apare „Încarcă raportul Earn pentru luna trecută”. Cardul rămâne până imporți un raport care acoperă toată luna.
+
 ## 1.14.0 · 12 decembrie 2026
 ### Calculator: cât trebuie să câștig
 Pe ecranul Fonduri, butonul „Cât trebuie să câștig?” deschide un calculator. Îl găsești și în formularul de venit, sub împărțire. Scrii suma pe care vrei s-o cheltui și alegi fondul, implicit Cheltuieli. Calculatorul ia soldul de acum, vede cât lipsește și îți spune cât trebuie să câștigi.

@@ -18,7 +18,7 @@ Aplicație personală de bani: fonduri, cheltuieli, crypto, Earn, cont de econom
 | `vendor/xlsx.mini.min.js` | Exportul în Excel (SheetJS, licență Apache 2.0) |
 | `city-sync.js`, `vendor/jsQR.js` | Scanare QR, aprobare cu cheia de acces și transfer criptat către oraș |
 
-În 1.6, Crypto și Earn au un istoric comun. Corecturile și transferurile nu sunt venit. În Setări → Crypto se verifică diferențele Earn vechi: alegerea schimbă raportul, păstrând cantitatea. Recompensele confirmate sunt evaluate la cotația disponibilă; estimările sunt separate. Teste de calcul: `node --test tests/crypto.test.js`.
+În 1.6, Crypto și Earn au un istoric comun. Corecturile și transferurile nu sunt venit. În Setări → Crypto se verifică diferențele Earn vechi: alegerea schimbă raportul, păstrând cantitatea. Recompensele confirmate sunt evaluate la cotația disponibilă; estimările sunt separate. Din 1.15, Earn vine din rapoartele exchange-ului (Flexible și Locked, încărcate lunar în aplicație): Income = recompensă reală, Subscribe / Redeem = mutare, fără estimări din APR. Fișierele de import și rapoartele nu se urcă aici (vezi `.gitignore`). Teste de calcul: `node --test tests/*.js`.
 
 ## Actualizare
 
