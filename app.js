@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.15.2';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_VERSION = '1.15.3';            // aceeași cu VERSION din sw.js (verificat de teste)
   const APP_DATE = '13 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
@@ -1092,7 +1092,8 @@
     const types = [['expense', 'Cheltuială'], ['income', 'Venit'], ['fund', 'Din fond'], ['transfer', 'Mutare']];
     let extra = '';
     if (a.kind === 'expense' || a.kind === 'fund') {
-      if (a.kind === 'fund') extra += '<div class="chips">' + FUNDS().map((f) => chipFund(f, a.fund === f, 'fund')).join('') + '</div>';
+      // la modificare se poate schimba și fondul din care s-a plătit (de ex. o plată Apple Pay pusă greșit)
+      if (a.kind === 'fund' || (a.kind === 'expense' && a.editId)) extra += (a.kind === 'expense' ? '<span class="small muted">Plătit din fondul</span>' : '') + '<div class="chips">' + FUNDS().map((f) => chipFund(f, a.fund === f, 'fund')).join('') + '</div>';
       extra += '<div class="chips">' + S.settings.categories.map((c) => '<button class="chip ' + (a.cat === c ? 'on' : '') + '" data-a="addSet" data-k="cat" data-v="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>';
     } else if (a.kind === 'income') {
       let prev = {};
@@ -1106,7 +1107,7 @@
       extra += '<span class="small muted">Din</span><div class="chips">' + FUNDS().map((f) => chipFund(f, a.fundFrom === f, 'fundFrom')).join('') + '</div>' +
         '<span class="small muted">În</span><div class="chips">' + FUNDS().map((f) => chipFund(f, a.fundTo === f, 'fundTo')).join('') + '</div>';
     }
-    const sub = a.kind === 'expense' ? a.cat + ', din ' + EXP() : a.kind === 'fund' ? a.cat + ', din ' + a.fund : a.kind === 'income' ? (a.eur ? '= ' + lei(leiAmt, 2) + ', se împarte automat' : 'Se împarte automat în fonduri') : a.fundFrom + ' → ' + a.fundTo;
+    const sub = a.kind === 'expense' ? a.cat + ', din ' + (a.editId ? a.fund : EXP()) : a.kind === 'fund' ? a.cat + ', din ' + a.fund : a.kind === 'income' ? (a.eur ? '= ' + lei(leiAmt, 2) + ', se împarte automat' : 'Se împarte automat în fonduri') : a.fundFrom + ' → ' + a.fundTo;
     const sc = !a.editId && S.shortcuts.length ? '<div class="chips">' + S.shortcuts.map((x) => '<button class="chip" data-a="useSc" data-id="' + x.id + '" style="border-style:dashed">' + esc(x.label) + (x.preset.amount ? ' · ' + esc(x.preset.amount) + (x.preset.kind === 'income' && x.preset.eur ? ' €' : ' lei') : '') + '</button>').join('') + '</div>' : '';
     const ki = types.findIndex((t) => t[0] === a.kind);
     const fromI = UI.slideFrom != null ? UI.slideFrom : ki;
@@ -1710,7 +1711,8 @@
       const date = a.date || FC.localISO();
       if (a.editId) {
         const patch = { amount: a.kind === 'income' && a.eur ? num * S.settings.eurRate : num, note: a.note, date };
-        if (a.kind === 'expense' || a.kind === 'fund') { patch.cat = a.cat; if (a.kind === 'fund') patch.fund = a.fund; }
+        if (a.kind === 'expense' || a.kind === 'fund') { patch.cat = a.cat; patch.fund = a.fund; }
+        if (a.kind === 'income') { patch.sub = a.sub; patch.eur = a.eur ? num : null; }
         if (a.kind === 'transfer') { patch.fund = a.fundFrom; patch.to = a.fundTo; }
         FC.updateTx(S, a.editId, patch);
         closeSheet(); commit('Modificat');

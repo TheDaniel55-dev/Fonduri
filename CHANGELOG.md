@@ -1,5 +1,11 @@
 # Change Log — Fonduri
 
+## 1.15.3 · 13 decembrie 2026
+### Modifici fondul unei cheltuieli
+Când deschizi o cheltuială ca s-o modifici, apare rândul „Plătit din fondul”. Poți muta cheltuiala în alt fond, de exemplu o plată Apple Pay aprobată în fondul greșit. Până acum fondul ales la modificare era ignorat și cheltuiala rămânea în fondul vechi. Soldurile se mută corect, iar plata rămâne marcată ca importată.
+### Modifici tipul unui venit
+La modificarea unui venit, tipul ales (Salariu, Extra etc.) se salvează acum și venitul se reîmparte după procentele noului tip. Se păstrează și suma în euro, dacă venitul a fost primit în euro.
+
 ## 1.15.2 · 13 decembrie 2026
 ### Fișierul raportului Earn, lipit din clipboard
 În fereastra „Lipește raportul Earn” e un chenar nou. În Files ții apăsat pe raport și alegi Copy, poți copia și ambele fișiere deodată. Apoi ții apăsat în chenar și alegi Paste. Aplicația citește fișierul Excel direct, la fel ca la „Încarc rapoartele”, și îți arată același rezumat înainte de import. Butonul „Lipesc din clipboard” încearcă întâi fișierul copiat, apoi textul copiat, apoi deschide chenarul.

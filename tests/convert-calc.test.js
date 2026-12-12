@@ -138,3 +138,25 @@ test('Convert: backup vechi fără converturi și backup nou se încarcă la fel
   assert.ok(FC.coinsEver(re).includes('PEPE'));
   assert.ok(FC.exportRows(re).Crypto.some((r) => r['Monedă'] === 'USDC → PEPE'));
 });
+
+/* ---------- Modificarea tranzacțiilor ---------- */
+test('Modificare: o cheltuială își poate schimba fondul, iar soldurile se mută corect', () => {
+  const s = FC.emptyState();
+  FC.fundSetBalance(s, 'Cheltuieli', 500, '2026-01-01T10:00'); FC.fundSetBalance(s, 'Achiziție', 300, '2026-01-01T10:00');
+  const t = FC.addTx(s, { kind: 'expense', cat: s.settings.categories[0], fund: 'Achiziție', amount: 40, date: '2026-01-02T10:00', src: 'wallet', note: 'Magazin inventat' });
+  FC.updateTx(s, t.id, { amount: 40, cat: t.cat, fund: 'Cheltuieli', note: t.note, date: t.date });
+  const b = FC.balances(s);
+  assert.equal(b['Cheltuieli'], 460); assert.equal(b['Achiziție'], 300);
+  const u = s.tx.find((x) => x.id === t.id);
+  assert.equal(u.fund, 'Cheltuieli'); assert.equal(u.src, 'wallet', 'rămâne plata importată');
+});
+
+test('Modificare: un venit își poate schimba tipul și se reîmparte', () => {
+  const s = FC.emptyState();
+  const t = FC.addTx(s, { kind: 'income', sub: 'Salariu', amount: 1000, date: '2026-01-02T10:00' });
+  const extra = s.settings.incomeTypes.find((x) => x !== 'Salariu');
+  FC.updateTx(s, t.id, { amount: 1000, sub: extra, note: '', date: t.date });
+  const u = s.tx.find((x) => x.id === t.id) || s.tx[0];
+  assert.equal(u.sub, extra); assert.deepEqual(u.alloc, FC.incomeAlloc(FC.emptyState(), 1000, extra));
+  assert.equal(s.tx.length, 1);
+});
