@@ -1,5 +1,9 @@
 # Change Log — Fonduri
 
+## 1.15.4 · 13 decembrie 2026
+### Raportul Earn prin scurtătura „Fonduri raport”
+iPhone-ul nu dă aplicației fișierul copiat din Files, ci doar numele lui. Ca să lipești totuși fișierul, alegi raportul în Files, apoi Share → scurtătura „Fonduri raport”. Scurtătura transformă fișierul în text și îl copiază. În „Lipește raportul Earn” ții apăsat și alegi Paste, sau apeși „Lipesc din clipboard”. Aplicația recunoaște textul ca fișier Excel, poate fi și mai multe fișiere deodată, și deschide rezumatul obișnuit. Când lipirea aduce doar numele fișierului, mesajul spune asta și ce poți folosi în loc.
+
 ## 1.15.3 · 13 decembrie 2026
 ### Modifici fondul unei cheltuieli
 Când deschizi o cheltuială ca s-o modifici, apare rândul „Plătit din fondul”. Poți muta cheltuiala în alt fond, de exemplu o plată Apple Pay aprobată în fondul greșit. Până acum fondul ales la modificare era ignorat și cheltuiala rămânea în fondul vechi. Soldurile se mută corect, iar plata rămâne marcată ca importată.

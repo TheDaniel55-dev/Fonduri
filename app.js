@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.15.3';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_VERSION = '1.15.4';            // aceeași cu VERSION din sw.js (verificat de teste)
   const APP_DATE = '13 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
@@ -1213,6 +1213,15 @@
   }
   /* text din clipboard: îl împart pe secțiuni (Flexible / Locked / Solduri) și îl trec prin același rezumat */
   function earnFromText(t) {
+    // fișier Excel trimis ca text Base64 (de scurtătura iOS din Share Sheet): începe cu „UEsDB” (semnătura zip)
+    const toks = String(t || '').trim().split(/\s+/), b64 = [];
+    if (/^UEsDB/.test(toks[0] || '') && toks.every((x) => /^[A-Za-z0-9+/=]+$/.test(x))) toks.forEach((x) => { if (/^UEsDB/.test(x) || !b64.length) b64.push(x); else b64[b64.length - 1] += x; });   // un fișier pe rând; rândurile rupte se lipesc la loc
+    if (b64.length) {
+      try {
+        const files = b64.map((x) => { const bin = atob(x); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new File([u], 'raport.xlsx'); });
+        readEarnFiles(files); return true;
+      } catch (e) { /* nu e Base64 valid: încercăm ca text */ }
+    }
     const chunks = String(t).split(/\n(?=\s*(?:Flexible|Locked|Monedă)\b)/i);
     const parts = chunks.map((c) => FC.parseEarnText(c, /^\s*Moned/i.test(c) ? 'Solduri' : ''));
     if (!parts.some((p) => p.rows.length || p.snapshot)) return false;
@@ -1464,7 +1473,7 @@
     if (s === 'incCalc') return incCalcSheet();
     if (s === 'convert') return convertSheet();
     if (s === 'earnImport') return earnImportSheet();
-    if (s === 'earnPaste') return formSheet('Lipește raportul Earn', '<span class="small soft" style="line-height:1.5"><b>Fișierul:</b> în Files ține apăsat pe raport → Copy (le poți copia pe amândouă deodată), apoi ține apăsat în chenarul de mai jos → Paste.</span>' +
+    if (s === 'earnPaste') return formSheet('Lipește raportul Earn', '<span class="small soft" style="line-height:1.5"><b>Fișierul:</b> în Files alege raportul (sau pe amândouă) → Share → scurtătura <b>Fonduri raport</b>, apoi ține apăsat în chenar → Paste. Fără scurtătură, iPhone-ul lipește doar numele fișierului.</span>' +
       '<div id="earnDrop" contenteditable="true" class="input" data-ph="Ține apăsat aici → Paste" style="min-height:96px;display:flex;align-items:center;justify-content:center;text-align:center;-webkit-user-select:text;user-select:text"></div>' +
       '<span class="small soft" style="line-height:1.5"><b>Sau textul:</b> selectează rândurile raportului (cu antetul Time, Product, Type, Quantity, Coin), copiază-le și lipește-le aici. Poți lipi Flexible și Locked unul după altul.</span>' +
       '<div class="field"><label for="f_earnText">Raportul copiat</label><textarea id="f_earnText" class="input" name="earnText" rows="9" style="min-height:180px;font-size:13px" placeholder="2026-12-01 02:10:54  Simple Earn Fixed  Income  0.0001  DOT" autocomplete="off"></textarea></div>', 'Văd ce se importă', 'earnPaste');
@@ -2256,7 +2265,7 @@
     if (ev.target && ev.target.id === 'earnDrop') {
       ev.preventDefault();
       const t = cd.getData('text/plain');
-      if (!earnFromText(t)) toast('În clipboard nu e un raport Earn. Copiază fișierul din Files sau rândurile raportului.', true);
+      if (!earnFromText(t)) toast('iPhone-ul a lipit doar ' + (t ? 'numele fișierului' : 'nimic') + ', nu fișierul (' + (Array.from(cd.types || []).join(', ') || 'fără tipuri') + '). Folosește „Încarc rapoartele” sau scurtătura „Fonduri raport”.', true);
     }
   }));
   document.addEventListener('change', guard(async (ev) => {
