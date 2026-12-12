@@ -122,10 +122,13 @@
   /* Împarte un venit: întâi partea de prioritate merge în fondurile pe minus (proporțional cu golul),
      restul se împarte după procentele tipului de venit. */
   function incomeAlloc(state, amount, type, atISO) {
+    return allocWith(state, balances(state, atISO), amount, type);
+  }
+  // aceeași împărțire, dar pe soldurile date (folosită și de calculatorul de venit)
+  function allocWith(state, b, amount, type) {
     const s = state.settings;
     const split = s.splits[type];
     if (!split) throw new Error('Tip de venit necunoscut: ' + type);
-    const b = balances(state, atISO);
     const FUNDS = activeFunds(state);
     const alloc = zeroFunds(state);
     const deficits = FUNDS.filter((f) => b[f] < 0).map((f) => ({ f, gap: -b[f] }));
@@ -148,6 +151,39 @@
       if (big) out[big] = r2(out[big] + diff);
     }
     return out;
+  }
+
+  /* Calculator: cât trebuie să câștigi ca să ajungă `target` lei în fondul ales.
+     Folosește exact împărțirea reală (inclusiv partea care merge întâi în fondurile pe minus).
+     p: { target, fund, type, base: [{ type, amount }] }  base = venituri pe care le primești sigur înainte.
+     Nu salvează nimic. */
+  function incomeNeeded(state, p) {
+    const fund = p.fund || state.settings.expenseFund || 'Cheltuieli';
+    const target = r2(parseFloat(p.target) || 0);
+    const b = Object.assign({}, balances(state));
+    if (!(fund in b)) throw new Error('Fond necunoscut: ' + fund);
+    const add = (al) => Object.keys(al).forEach((f) => { b[f] = r2((b[f] || 0) + al[f]); });
+    const now = r2(b[fund] || 0);
+    const baseOut = [];
+    (p.base || []).forEach((x) => {
+      const amt = r2(parseFloat(x.amount) || 0);
+      if (!(amt > 0)) return;
+      const al = allocWith(state, b, amt, x.type); add(al);
+      baseOut.push({ type: x.type, amount: amt, toFund: r2(al[fund] || 0), alloc: al });
+    });
+    const have = r2(b[fund] || 0), missing = r2(Math.max(0, target - have));
+    const res = { fund, target, now, have, missing, base: baseOut, type: p.type, need: 0, alloc: {}, possible: true };
+    if (!(missing > 0)) return res;
+    const gets = (cents) => { const al = allocWith(state, b, cents / 100, p.type); return { al, v: r2(al[fund] || 0) }; };
+    let hi = Math.max(1, Math.round(missing * 100));
+    let g = gets(hi), guard = 0;
+    while (g.v < missing && guard++ < 40) { hi *= 2; g = gets(hi); }
+    if (g.v < missing) { res.possible = false; return res; }
+    let lo = 0;                                        // gets(lo) < missing, gets(hi) >= missing
+    while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (gets(mid).v >= missing) hi = mid; else lo = mid; }
+    const fin = gets(hi);
+    res.need = hi / 100; res.alloc = fin.al;
+    return res;
   }
 
   /* Creează o tranzacție de fond. kind: income | expense | fund | transfer | invest | divest | adjust */
@@ -372,6 +408,34 @@
     state.crypto.push(e);
     return e;
   }
+  /* Convert (ca pe exchange): schimbi direct o monedă în alta, fără comision separat (costul e în curs).
+     Din dolari (USDT/USDC) = o cumpărare fără fee; în dolari = o vânzare fără fee;
+     monedă în monedă = vânzare + cumpărare la valoarea în $, iar costul în lei trece pe moneda nouă. */
+  const isStable = (c) => ['USD', 'USDT', 'USDC'].includes(String(c || '').toUpperCase());
+  function convertAvailable(state, coin, exceptId) {
+    const st = exceptId ? Object.assign({}, state, { crypto: state.crypto.filter((x) => x.id !== exceptId) }) : state;
+    const rp = cryptoReplay(st);
+    coin = String(coin || '').trim().toUpperCase();
+    if (isStable(coin)) return rp.stableUsd + ['USDT', 'USDC'].reduce((a, c) => a + (rp.coins[c] ? rp.coins[c].qty : 0), 0);
+    return rp.coins[coin] ? rp.coins[coin].qty : 0;
+  }
+  function cryptoConvert(state, p) {
+    const from = String(p.from || '').trim().toUpperCase(), to = String(p.to || '').trim().toUpperCase();
+    const fromQty = parseFloat(p.fromQty) || 0, toQty = parseFloat(p.toQty) || 0;
+    if (!from || !to) throw new Error('Alege din ce monedă și în ce monedă convertești.');
+    if (!/^[A-Z0-9]{2,20}$/.test(from) || !/^[A-Z0-9]{2,20}$/.test(to)) throw new Error('Numele monedei nu e valid.');
+    if (from === to || (isStable(from) && isStable(to))) throw new Error('Alege două monede diferite (între USDT și USDC nu se schimbă portofoliul).');
+    if (!(fromQty > 0) || !(toQty > 0)) throw new Error('Scrie cât dai și cât primești.');
+    let usd = isStable(from) ? fromQty : isStable(to) ? toQty : parseFloat(p.usd) || 0;
+    if (!(usd > 0)) throw new Error('Scrie valoarea în $ a schimbului.');
+    const have = convertAvailable(state, from);
+    if (have + 1e-9 < fromQty) throw new Error('Nu ai destul ' + from + ' (ai ' + +have.toFixed(8) + ').');
+    const e = { id: uid(), kind: 'convert', date: p.date || localISO(), from, fromQty, coin: to, qty: toQty, usd: Math.round(usd * 1e8) / 1e8, note: p.note || '' };
+    const keep = state.crypto.slice();
+    state.crypto.push(e);
+    try { cryptoCheck(state); } catch (err) { state.crypto = keep; throw err; }
+    return e;
+  }
   function cryptoWithdraw(state, p) {
     const usd = parseFloat(p.usd) || 0, lei = parseFloat(p.lei) || 0;
     if (!(usd > 0) || !(lei > 0)) throw new Error('Scrie suma în $ și cât a intrat în lei.');
@@ -389,14 +453,18 @@
 
   /* Modifici sau ștergi o cumpărare, vânzare, depunere ori retragere din istoric.
      Dacă schimbarea lasă o vânzare fără monede sau Earn-ul fără acoperire, nu se salvează nimic. */
-  const EDITABLE = ['trade', 'deposit', 'withdraw'];
+  const EDITABLE = ['trade', 'deposit', 'withdraw', 'convert'];
   function cryptoCheck(state) {
     const ev = state.crypto.slice().sort(byDate);
     ev.forEach((e) => {
-      if (e.kind !== 'trade' || e.side !== 'sell') return;
+      const isConv = e.kind === 'convert' && !isStable(e.from);
+      if (!isConv && (e.kind !== 'trade' || e.side !== 'sell')) return;
+      const coin = isConv ? e.from : e.coin, q = isConv ? e.fromQty : e.qty;
       // ce aveai chiar înainte de vânzare (replay-ul pune la 0 soldurile negative, așa că o scoatem pe ea)
-      const before = cryptoReplay(Object.assign({}, state, { crypto: ev.filter((x) => x !== e && x.date <= e.date) }), e.date).coins[e.coin];
+      const before = cryptoReplay(Object.assign({}, state, { crypto: ev.filter((x) => x !== e && x.date <= e.date) }), e.date).coins[coin];
       const have = before ? before.qty : 0;
+      if (isConv && have + 1e-9 < q) throw new Error('Convertul din ' + coin + ' din ' + e.date.slice(0, 10).split('-').reverse().join('.') + ' ar rămâne fără monede (ar lipsi ' + +(q - have).toFixed(8) + ' ' + coin + '). Modifică sau șterge întâi convertul.');
+      if (isConv) return;
       if (have + 1e-9 < e.qty) throw new Error('Vânzarea de ' + e.coin + ' din ' + e.date.slice(0, 10).split('-').reverse().join('.') + ' ar rămâne fără monede (ar lipsi ' + +(e.qty - have).toFixed(8) + ' ' + e.coin + '). Modifică sau șterge întâi vânzarea.');
     });
     const rp = cryptoReplay(state), seen = {};
@@ -432,7 +500,7 @@
       const q = Object.assign({ note: old.note }, p);
       if (old.kind === 'trade' && old.feeQty && old.feeUsd && !q.bnbPrice) q.bnbPrice = old.feeUsd / old.feeQty;   // fee-ul în BNB la prețul de atunci
       if (old.kind === 'withdraw' && !q.fund) q.fund = old.fund;
-      const e = old.kind === 'trade' ? cryptoTrade(state, q) : old.kind === 'deposit' ? cryptoDeposit(state, q) : cryptoWithdraw(state, q);
+      const e = old.kind === 'trade' ? cryptoTrade(state, q) : old.kind === 'convert' ? cryptoConvert(state, q) : old.kind === 'deposit' ? cryptoDeposit(state, q) : cryptoWithdraw(state, q);
       const t = state.tx.find((x) => x.src === 'crypto' && x.link === e.id);
       e.id = id; e.edited = localISO();
       if (t) { t.link = id; if (oldTx) t.id = oldTx.id; }
@@ -485,6 +553,28 @@
           b.qty -= take;
         }
         fees.push({ date: e.date, type: 'Fee tranzacționare', usd: e.feeUsd || 0, lei: r2((e.feeUsd || 0) * rate) });
+      } else if (e.kind === 'convert') {
+        // fără comision; valoarea în $ e costul monedei primite, costul în lei se mută de pe moneda dată
+        const rate = leiPerUsd();
+        let outLei;
+        if (isStable(e.from)) {
+          const take = Math.min(Math.max(0, stableUsd), e.usd);
+          outLei = take * rate; stableUsd -= take; stableLei -= take * rate;
+          let rest = e.usd - take;
+          (e.from === 'USDT' ? ['USDT', 'USDC'] : ['USDC', 'USDT']).forEach((c) => {    // restul din pozițiile USDC/USDT
+            const sp = coins[c]; if (!(rest > 1e-12) || !sp || !(sp.qty > 0)) return;
+            const q = Math.min(sp.qty, rest), k = q / sp.qty;
+            outLei += sp.costLei * k; sp.costUsd -= sp.costUsd * k; sp.costLei -= sp.costLei * k; sp.qty -= q; rest -= q;
+          });
+          if (rest > 1e-12) { outLei += rest * rate; stableUsd -= rest; stableLei -= rest * rate; }
+        } else {
+          const a = pos(e.from), share = a.qty > 0 ? Math.min(1, e.fromQty / a.qty) : 0;
+          const outUsd = a.costUsd * share; outLei = a.costLei * share;
+          a.qty -= e.fromQty; a.costUsd -= outUsd; a.costLei -= outLei;
+          realizedUsd += e.usd - outUsd;
+        }
+        if (isStable(e.coin)) { stableUsd += e.qty; stableLei += outLei; }
+        else { const b = pos(e.coin); b.qty += e.qty; b.costUsd += e.usd; b.costLei += outLei; }
       } else if (e.kind === 'withdraw') {
         const rate = leiPerUsd();
         stableUsd -= e.usd; stableLei -= e.usd * rate; withdrawnLei += e.lei;
@@ -733,6 +823,7 @@
   }
   function cryptoEventLabel(e) {
     if(e.kind==='costFix')return 'Corectură preț mediu';
+    if (e.kind === 'convert') return 'Convert ' + e.from + ' → ' + e.coin;
     if (e.kind === 'earnMove') return { add: 'Intrare în Earn', stop: 'Ieșire din Earn', transfer: 'Transfer Spot ↔ Earn', correction: 'Corectură Earn', reward: 'Sold Earn confirmat', legacy: 'Earn: ultimul sold din backup', checkpoint: 'Actualizare bază Earn', auto: e.delta < 0 ? 'Auto-subscribe: scos din Earn' : 'Auto-subscribe: mutat din Spot în Earn', autoOn: 'Auto-subscribe pornit', autoOff: 'Auto-subscribe oprit' }[e.action] || 'Operațiune Earn';
     return { deposit: 'Depunere', trade: e.side === 'sell' ? 'Vânzare' : 'Cumpărare', withdraw: 'Retragere', reward: rewardNeedsReview(e) ? 'Diferență Earn de verificat' : e.incomeClass === 'correction' ? 'Corectură import Earn' : e.est ? 'Recompensă Earn estimată' : 'Recompensă', open: 'Poziție inițială', openStable: 'Dolari inițiali', fix: 'Corectură monedă', fixStable: 'Corectură dolari', fixLei: 'Corectură lei investiți', classification: 'Clasificare diferență veche' }[e.kind] || e.kind;
   }
@@ -1146,7 +1237,7 @@
   /* Monedele deținute vreodată (pentru istoricul de prețuri). */
   function coinsEver(state) {
     const set = {};
-    state.crypto.forEach((e) => { if (e.coin && e.coin !== 'USDT' && e.coin !== 'USDC') set[e.coin] = 1; });
+    state.crypto.forEach((e) => { [e.coin, e.from].forEach((c) => { if (c && !isStable(c)) set[c] = 1; }); });
     return Object.keys(set);
   }
   /* Valoare portofoliu vs bani băgați, zi cu zi. Prețurile vin din state.hist (închideri zilnice Binance). */
@@ -1336,7 +1427,7 @@
     }));
     const crypto = cryptoHistory(state).reverse().map((e) => ({
       'Dată': e.date.replace('T', ' '), 'Tip': cryptoEventLabel(e),
-      'Monedă': e.coin || 'USD', 'Cantitate': e.qty || e.received || e.usd || '', 'Sumă $': e.usd || '', 'Lei': e.lei || '',
+      'Monedă': e.kind === 'convert' ? e.from + ' → ' + e.coin : e.coin || 'USD', 'Cantitate': e.kind === 'convert' ? e.fromQty + ' → ' + e.qty : e.qty || e.received || e.usd || '', 'Sumă $': e.usd || '', 'Lei': e.lei || '',
       'Fee $': e.feeUsd != null ? e.feeUsd : (e.kind === 'deposit' ? r2((e.usd - e.received) * 1e4) / 1e4 : ''), 'Notă': e.note || ''
     }));
     const b = balances(state);
@@ -1361,9 +1452,9 @@
     fundNames, activeFunds, fundInfo, renameFund, addFund, setFundArchived,
     addIncomeType, renameIncomeType, deleteIncomeType, renameCategory, addDenom, deleteDenom,
     defaultSettings, emptyState, uid, r2, pad, localISO, dayOf, monthOf, byDate,
-    balances, fundsTotal, incomeAlloc, makeTx, addTx, updateTx, deleteTx,
+    balances, fundsTotal, incomeAlloc, incomeNeeded, makeTx, addTx, updateTx, deleteTx,
     cashSummary, addCash, exchangeEur,
-    cryptoDeposit, cryptoTrade, cryptoWithdraw, cryptoReward, cryptoEditEvent, cryptoDeleteEvent, cryptoCheck, cryptoReplay, cryptoValue,
+    cryptoDeposit, cryptoTrade, cryptoConvert, convertAvailable, isStable, cryptoWithdraw, cryptoReward, cryptoEditEvent, cryptoDeleteEvent, cryptoCheck, cryptoReplay, cryptoValue,
     earnAdd, earnLog, rewardNeedsReview, classifyReward, cryptoHistory, cryptoEventLabel, earnSummary, savingsDeposit, savingsWithdraw, savingsBalance, accrueSavings,
     runRecurring, periodStats, monthRange, monthsBack, feeReport, isExpense,
     payNorm, payRuleFor, payIsMain, payAmount, payIngest, payApprove, payRemember, payDismiss, payOverdue, defaultPay,

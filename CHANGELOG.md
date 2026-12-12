@@ -1,5 +1,13 @@
 # Change Log — Fonduri
 
+## 1.14.0 · 12 decembrie 2026
+### Calculator: cât trebuie să câștig
+Pe ecranul Fonduri, butonul „Cât trebuie să câștig?” deschide un calculator. Îl găsești și în formularul de venit, sub împărțire. Scrii suma pe care vrei s-o cheltui și alegi fondul, implicit Cheltuieli. Calculatorul ia soldul de acum, vede cât lipsește și îți spune cât trebuie să câștigi.
+Varianta Simplu arată suma pentru fiecare tip de venit, de exemplu Salariu și Extra. Varianta Complex pornește de la un venit pe care îl primești sigur, apoi arată cât mai trebuie dintr-un alt tip de venit și unde merg acei bani. Calculul folosește exact procentele din Setări → Venituri, inclusiv partea care merge întâi în fondurile pe minus, și este corect până la ban. Calculatorul nu salvează nimic.
+### Convert, ca pe exchange
+În Investiții → Crypto, butonul Convert trece direct o monedă în alta, de exemplu din USDC într-o monedă sau dintr-o monedă în alta. Scrii ce dai și ce primești, ca în ecranul Confirm Order. Butoanele 25%, 50% și Max completează cantitatea dată din ce ai, iar aplicația arată cursul în ambele sensuri. Convertul nu are comision separat.
+Din dolari, convertul se socotește ca o cumpărare. În dolari, se socotește ca o vânzare. Între două monede, vânzarea și cumpărarea se fac la valoarea în $, pe care o scrii sau o ia aplicația după prețul de acum. În acest caz, costul în lei trece pe moneda nouă. Convertul apare în Istoric crypto și Earn, cu butoanele Modifică și Șterge, și trece prin aceleași verificări ca vânzările. Backup-urile vechi nu se schimbă.
+
 ## 1.13.2 · 28 noiembrie 2026
 ### Regulile merg până alegi cardul principal
 Cât timp în Setări → Plăți automate nu este ales cardul principal, o plată la un comerciant cu regulă de intrare directă intră direct în tranzacții, chiar dacă scurtătura trimite numele cardului. După ce alegi cardul principal, intră direct doar plățile făcute cu el, iar celelalte carduri așteaptă în De aprobat.

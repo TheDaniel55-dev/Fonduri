@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.13.2';            // aceeași cu VERSION din sw.js (verificat de teste)
-  const APP_DATE = '28 noiembrie 2026';
+  const APP_VERSION = '1.14.0';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_DATE = '12 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
 
@@ -360,6 +360,7 @@
       '<div style="position:relative;width:220px;height:220px;align-self:center">' + donut(FUNDS().map((f) => ({ v: b[f], c: fcol(f) })), 220) +
       '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><span class="small muted">Total</span><span class="big m" style="font-size:30px">' + fmt(Math.round(total)) + '</span><span class="small muted">lei</span></div></div>' +
       '<div class="grid2"><button class="btn primary" data-a="add" data-k="transfer">' + ic('swap', 18, 2) + 'Mută bani</button><button class="btn" data-a="add" data-k="income">' + ic('plus', 18, 2) + 'Adaugă venit</button></div>' +
+      '<button class="btn block" data-a="incCalc">' + ic('stats', 18) + 'Cât trebuie să câștig?</button>' +
       '<div class="col" style="gap:10px">' + FUNDS().map((f) => {
         const fl = flows[f], c = cash.perFund[f];
         return '<div class="card col" style="gap:10px;padding:14px 16px"><div class="row">' + fundBadge(f) +
@@ -528,6 +529,7 @@
       (cv.list.length ? '<div class="bar" style="height:10px">' + cv.list.map((c, i) => '<div style="flex:' + (c.valueUsd || 0) + ' 1 0;background:' + coinColor(i) + '"></div>').join('') + '</div>' : '') +
       '<div class="grid2"><button class="btn primary" data-a="sheet" data-s="deposit">Depunere</button><button class="btn" data-a="sheet" data-s="trade" data-side="buy">Cumpără</button>' +
       '<button class="btn" data-a="sheet" data-s="trade" data-side="sell">Vinde</button><button class="btn" data-a="sheet" data-s="withdraw">Retrage în lei</button></div>' +
+      '<button class="btn block" data-a="sheet" data-s="convert">' + ic('swap', 18, 2) + 'Convert (o monedă în alta)</button>' +
       '<span class="tiny muted">' + upd + (cv.missing.length ? '. Fără preț live: ' + cv.missing.join(', ') + ' (socotite la cât te-au costat)' : '') + '</span></section>' +
       '<button class="btn block" data-a="page" data-p="cryptoHistory">Istoric crypto și Earn</button>' +
       '<section class="col" style="gap:8px"><div class="row between"><h2>Monedele tale</h2><span class="small muted">24h</span></div>' +
@@ -574,8 +576,8 @@
     const Y = (v) => padT + (1 - (v - mn) / (mx - mn)) * (Hh - padT - padB);
     let d = ''; pts.forEach((p, i) => { d += (i ? ' L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); });
     const upC = pts[pts.length - 1][1] >= pts[0][1] ? '#6FCF97' : '#FF6961';
-    const buys = S.crypto.filter((e) => (e.kind === 'trade' && e.coin === c.coin) || (e.kind === 'open' && e.coin === c.coin && e.qty > 0))
-      .map((e) => ({ t: new Date(e.date).getTime(), p: e.usd / e.qty, side: e.side || 'buy' })).filter((b) => b.t >= t0 && b.t <= t1);
+    const buys = S.crypto.filter((e) => (e.kind === 'trade' && e.coin === c.coin) || (e.kind === 'open' && e.coin === c.coin && e.qty > 0) || (e.kind === 'convert' && (e.coin === c.coin || e.from === c.coin)))
+      .map((e) => (e.kind === 'convert' && e.from === c.coin ? { t: new Date(e.date).getTime(), p: e.usd / e.fromQty, side: 'sell' } : { t: new Date(e.date).getTime(), p: e.usd / e.qty, side: e.side || 'buy' })).filter((b) => b.t >= t0 && b.t <= t1);
     const avgY = Y(c.avgUsd);
     const fmtD = (t) => { const x = new Date(t); return r[1] === '1h' ? FC.pad(x.getHours()) + ':00' : x.getDate() + ' ' + MSHORT[x.getMonth()]; };
     const change = (pts[pts.length - 1][1] / pts[0][1] - 1) * 100;
@@ -764,12 +766,13 @@
     const query = UI.histQ.trim().toLowerCase();
     const events = FC.cryptoHistory(S).filter((e) => !query || [FC.cryptoEventLabel(e), e.coin, e.date, e.note].join(' ').toLowerCase().includes(query));
     return '<main class="screen"><div class="row between"><button class="link row" data-a="page" data-p="" style="gap:2px">' + ic('back', 18, 2) + 'Înapoi</button>' + '<button class="icon-btn" data-a="page" data-p="settings" aria-label="Setări">' + ic('gear', 20) + '</button>' + '</div><h1>Istoric crypto și Earn</h1><p class="small muted">Operațiuni salvate, inclusiv corecturi. Pentru backupurile vechi afișăm doar informațiile existente, fără a inventa intrări sau retrageri.</p><label class="field">Caută moneda, operațiunea sau data<input id="q" class="input" type="search" data-bind="histQ" data-live="1" value="' + esc(UI.histQ) + '"></label>' +
-      (events.length ? events.map((e) => '<section class="card col"><b>' + esc(FC.cryptoEventLabel(e)) + ' · ' + esc(e.coin || 'USD / lei') + '</b><span class="small muted">' + esc(e.date || '') + '</span>' +
-        (e.qty != null ? kv('Cantitate', qty(e.qty)) : '') + (e.usd != null ? kv('Sumă $', usd(e.usd)) : '') + (e.lei != null ? kv('Lei', lei(e.lei, 2)) : '') +
+      (events.length ? events.map((e) => '<section class="card col"><b>' + esc(FC.cryptoEventLabel(e)) + (e.kind === 'convert' ? '' : ' · ' + esc(e.coin || 'USD / lei')) + '</b><span class="small muted">' + esc(e.date || '') + '</span>' +
+        (e.kind === 'convert' ? kv('Ai dat', qty(e.fromQty) + ' ' + esc(e.from)) + kv('Ai primit', qty(e.qty) + ' ' + esc(e.coin)) + kv('Valoare', usd(e.usd)) + kv('Comision', '0') :
+        (e.qty != null ? kv('Cantitate', qty(e.qty)) : '') + (e.usd != null ? kv('Sumă $', usd(e.usd)) : '')) + (e.lei != null ? kv('Lei', lei(e.lei, 2)) : '') +
         (e.costUsd != null ? kv('Cost total corectat', usd(e.costUsd)) : '') + (e.feeUsd != null ? kv('Comision', usd(e.feeUsd)) : '') +
         (e.before ? kv('În Earn înainte', qty(e.before.qty)) : '') + (e.after ? kv('APR', fmt(e.after.apr * 100, 2) + '% · ' + esc(e.after.type)) : '') +
         (e.note ? '<span class="small">' + esc(e.note) + '</span>' : '') + (e.edited ? '<span class="tiny muted">Modificată ' + esc(e.edited.slice(0, 10).split('-').reverse().join('.')) + '</span>' : '') +
-        (['trade', 'deposit', 'withdraw'].indexOf(e.kind) >= 0 ? '<div class="grid2"><button class="btn" data-a="cxEdit" data-id="' + esc(e.id) + '">Modifică</button><button class="btn danger" data-a="cxDel" data-id="' + esc(e.id) + '">' + ic('trash', 16) + 'Șterge</button></div>' : '') +
+        (['trade', 'deposit', 'withdraw', 'convert'].indexOf(e.kind) >= 0 ? '<div class="grid2"><button class="btn" data-a="cxEdit" data-id="' + esc(e.id) + '">Modifică</button><button class="btn danger" data-a="cxDel" data-id="' + esc(e.id) + '">' + ic('trash', 16) + 'Șterge</button></div>' : '') +
         (e.kind === 'reward' && e.earnId ? '<button class="btn" data-a="classifyReward" data-id="' + esc(e.id) + '" data-kind="correction">Clasifică drept corectură</button>' + (e.qty >= 0 ? '<button class="btn" data-a="classifyReward" data-id="' + esc(e.id) + '" data-kind="reward">Clasifică drept recompensă</button>' : '') : '') + '</section>').join('') : '<p class="muted">Nicio operațiune pentru această căutare.</p>') + '</main>';
   }
   const COIN_CATALOG = [['BTC','Bitcoin'],['ETH','Ethereum'],['BNB','BNB'],['SOL','Solana'],['XRP','XRP'],['ADA','Cardano'],['DOGE','Dogecoin'],['DOT','Polkadot'],['LINK','Chainlink'],['AVAX','Avalanche'],['LTC','Litecoin'],['BCH','Bitcoin Cash'],['TRX','TRON'],['USDT','Tether'],['USDC','USD Coin'],['TON','Toncoin'],['SUI','Sui'],['NEAR','NEAR Protocol'],['UNI','Uniswap'],['ATOM','Cosmos'],['POL','Polygon'],['APT','Aptos'],['ARB','Arbitrum'],['OP','Optimism'],['SHIB','Shiba Inu'],['PEPE','Pepe']];
@@ -1066,7 +1069,7 @@
         '<label class="switch"><span>Primit în euro (' + S.settings.eurRate + ' lei/€)</span><input type="checkbox" ' + (a.eur ? 'checked' : '') + ' data-a2="addEur"></label>' +
         (a.eur ? '<label class="switch"><span>Îi păstrez cash în pușculiță</span><input type="checkbox" ' + (a.keepEur ? 'checked' : '') + ' data-a2="addKeep"></label>' : '') +
         '<div class="card col income-distribution" aria-label="Împărțirea venitului"><div class="bar">' + FUNDS().filter((f) => prev[f] > 0).map((f) => '<div style="flex:' + prev[f] + ' 1 0;background:' + fcol(f) + '"></div>').join('') + '</div><div class="split-grid">' +
-        (!num ? '<span class="small muted">Împărțirea apare aici când introduci suma.</span>' : '') + FUNDS().filter((f) => prev[f]).map((f) => '<div class="row small" style="gap:8px"><span style="width:8px;height:8px;border-radius:3px;background:' + fcol(f) + '"></span><span class="soft" style="flex:1">' + f + '</span><span style="font-weight:600">' + fmt(prev[f], 2) + '</span></div>').join('') + '</div></div>';
+        (!num ? '<span class="small muted">Împărțirea apare aici când introduci suma.</span><button type="button" class="link small" data-a="incCalc" style="min-height:0;text-align:left">Cât trebuie să câștig ca să pot cheltui o sumă?</button>' : '') + FUNDS().filter((f) => prev[f]).map((f) => '<div class="row small" style="gap:8px"><span style="width:8px;height:8px;border-radius:3px;background:' + fcol(f) + '"></span><span class="soft" style="flex:1">' + f + '</span><span style="font-weight:600">' + fmt(prev[f], 2) + '</span></div>').join('') + '</div></div>';
     } else if (a.kind === 'transfer') {
       extra += '<span class="small muted">Din</span><div class="chips">' + FUNDS().map((f) => chipFund(f, a.fundFrom === f, 'fundFrom')).join('') + '</div>' +
         '<span class="small muted">În</span><div class="chips">' + FUNDS().map((f) => chipFund(f, a.fundTo === f, 'fundTo')).join('') + '</div>';
@@ -1116,6 +1119,85 @@
   }
   const editDel = () => (UI.args && UI.args.edit ? '<button type="button" class="btn danger block" data-a="cxDel" data-id="' + esc(UI.args.edit) + '">' + ic('trash', 18) + 'Șterge operațiunea</button><span class="tiny muted" style="line-height:1.5">Modificarea înlocuiește operațiunea veche. Dacă ai și vânzări sau Earn din moneda asta, verific că totul rămâne acoperit.</span>' : '');
   const numIn = (v) => (v == null || v === '' ? '' : String(+(+v).toFixed(8)).replace('.', ','));
+  /* --- calculator de venit: cât trebuie să câștig ca să pot cheltui o sumă. Nu salvează nimic. --- */
+  function incCalcSheet() {
+    const F = UI.form, b = FC.balances(S);
+    const seg = (k, opts) => '<div class="seg" style="grid-template-columns:repeat(' + opts.length + ',minmax(0,1fr))">' + opts.map((o) => '<button type="button" class="' + (F[k] === o[0] ? 'on' : '') + '" data-a="calcSet" data-k="' + esc(k) + '" data-v="' + esc(o[0]) + '">' + esc(o[1]) + '</button>').join('') + '</div>';
+    const inp = (label, k) => field(label, 'c_' + k, F[k], 'inputmode="decimal" autocomplete="off" data-live="' + k + '"');
+    const types = INC().map((t) => [t, t]);
+    const chips = '<div class="chips">' + FUNDS().map((f) => '<button type="button" class="chip ' + (F.fund === f ? 'on' : '') + '" data-a="calcSet" data-k="fund" data-v="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>';
+    let inputs = inp('Vreau să cheltui (lei)', 'target') + '<div class="field"><label>Din fondul</label>' + chips + '<span class="tiny muted">Ai acum în ' + esc(F.fund) + ': ' + lei(b[F.fund] || 0, 2) + '</span></div>';
+    if (F.mode === 'pro') inputs += inp('Primesc sigur (lei)', 'base') + '<div class="field"><label>Ca venit</label>' + seg('baseType', types) + '</div>' +
+      '<div class="field"><label>Restul îl câștig din</label>' + seg('restType', types) + '</div>';
+    return sheetWrap('Cât trebuie să câștig', '<div class="col" style="gap:14px">' + seg('mode', [['simple', 'Simplu'], ['pro', 'Complex']]) + inputs +
+      '<div id="livePreview">' + incCalcResult() + '</div>' +
+      '<span class="tiny muted" style="line-height:1.5">Folosește exact împărțirea din Setări → Venituri, cu soldurile de acum. Dacă un fond e pe minus, o parte din fiecare venit merge întâi acolo, așa că ai nevoie de mai mult. Calculatorul nu salvează nimic.</span></div>', { cancel: 'Închide' });
+  }
+  function incCalcResult() {
+    const F = UI.form, target = num(F.target);
+    const box = (h) => '<div class="card col" style="gap:8px">' + h + '</div>';
+    if (!(target > 0)) return box('<span class="small soft">Scrie suma pe care vrei s-o cheltui.</span>');
+    const neg = FUNDS().filter((f) => (FC.balances(S)[f] || 0) < 0);
+    const negNote = neg.length ? '<span class="tiny muted">Pe minus: ' + neg.map(esc).join(', ') + '. Partea pentru ele e inclusă.</span>' : '';
+    const splitRows = (al) => FUNDS().filter((f) => al[f]).map((f) => '<div class="row small" style="gap:8px"><span style="width:8px;height:8px;border-radius:3px;background:' + fcol(f) + '"></span><span class="soft" style="flex:1">' + esc(f) + '</span><span class="m">' + fmt(al[f], 2) + '</span></div>').join('');
+    if (F.mode !== 'pro') {
+      const rows = INC().map((t) => { const r = FC.incomeNeeded(S, { target, fund: F.fund, type: t }); return { t, r }; });
+      const first = rows[0].r;
+      if (!(first.missing > 0)) return box('<span class="green" style="font-weight:600">Îți ajung banii.</span><span class="small soft">Ai ' + lei(first.have, 2) + ' în ' + esc(F.fund) + ', deci poți cheltui ' + lei(target, 2) + ' fără alt venit.</span>');
+      return box('<span class="small soft">Îți lipsesc <b>' + lei(first.missing, 2) + '</b> în ' + esc(F.fund) + '. Ca să-i ai, trebuie să câștigi:</span>' +
+        rows.map((x) => x.r.possible ? kv('Din ' + esc(x.t), '<b>' + lei(x.r.need, 2) + '</b>') + '<span class="tiny muted" style="margin-top:-6px">' + lei(x.r.alloc[F.fund] || 0, 2) + ' ajung în ' + esc(F.fund) + '</span>'
+          : kv('Din ' + esc(x.t), '<span class="muted">nu ajunge nimic în ' + esc(F.fund) + '</span>')).join('') + negNote);
+    }
+    const baseAmt = num(F.base) || 0;
+    const r = FC.incomeNeeded(S, { target, fund: F.fund, type: F.restType, base: baseAmt > 0 ? [{ type: F.baseType, amount: baseAmt }] : [] });
+    let h = kv('Ai acum în ' + esc(F.fund), lei(r.now, 2));
+    if (r.base.length) h += kv('Din ' + esc(r.base[0].type) + ' ' + lei(r.base[0].amount, 2), '+' + lei(r.base[0].toFund, 2)) + kv('După el ai', lei(r.have, 2));
+    if (!(r.missing > 0)) return box(h + '<span class="green" style="font-weight:600">Îți ajung banii' + (r.base.length ? ' cu venitul sigur' : '') + '.</span><span class="small soft">Mai rămân ' + lei(r.have - target, 2) + ' după ce cheltui ' + lei(target, 2) + '.</span>');
+    if (!r.possible) return box(h + '<span class="small soft">Din ' + esc(F.restType) + ' nu ajunge nimic în ' + esc(F.fund) + '. Alege alt venit sau schimbă procentele din Setări.</span>');
+    return box(h + kv('Mai lipsesc', lei(r.missing, 2)) +
+      '<div class="row between" style="margin-top:4px"><span style="font-weight:600">Trebuie să câștigi din ' + esc(F.restType) + '</span><span class="m green" style="font-weight:700;font-size:18px">' + lei(r.need, 2) + '</span></div>' +
+      (r.base.length ? kv('În total', lei(r.need + r.base[0].amount, 2)) : '') +
+      '<span class="tiny muted">Unde merg cei ' + lei(r.need, 2) + ':</span><div class="split-grid">' + splitRows(r.alloc) + '</div>' + negNote);
+  }
+
+  /* --- Convert (ca pe exchange): o monedă direct în alta, fără comision separat --- */
+  function convertSheet() {
+    const F = UI.form, A = UI.args;
+    const rp = FC.cryptoReplay(S);
+    const held = Object.keys(rp.coins).filter((c) => rp.coins[c].qty > 1e-12 && !FC.isStable(c));
+    const from = String(F.from || '').trim().toUpperCase(), to = String(F.to || '').trim().toUpperCase();
+    const avail = from ? FC.convertAvailable(S, from, A.edit) : 0;
+    const both = from && to && !FC.isStable(from) && !FC.isStable(to);
+    const dl = (id, list) => '<datalist id="' + id + '">' + list.map((c) => '<option value="' + esc(c) + '">').join('') + '</datalist>';
+    const coinIn = (label, k, list) => '<div class="field"><label for="f_' + k + '">' + label + '</label><input id="f_' + k + '" class="input" name="' + k + '" list="cl_' + k + '" autocapitalize="characters" autocomplete="off" value="' + esc(F[k] || '') + '" data-live="' + k + '" placeholder="USDC, BTC, PEPE" required>' + dl('cl_' + k, list) + '</div>';
+    const maxBtn = from && avail > 0 ? '<div class="row" style="gap:16px;margin-top:-6px"><span class="tiny muted">Ai ' + qty(avail) + ' ' + esc(from) + '</span>' +
+      ['0.25', '0.5', '1'].map((k) => '<button type="button" class="link small" data-a="calcSet" data-k="fromQty" data-v="' + esc(numIn(k === '1' ? avail : Math.floor(avail * +k * 1e8) / 1e8)) + '" style="min-height:0">' + (k === '1' ? 'Max' : (+k * 100) + '%') + '</button>').join('') + '</div>' : '';
+    return formSheet(A.edit ? 'Modific convertul' : 'Convert',
+      '<span class="small soft" style="line-height:1.5">Ca în ' + esc(EXCH()) + ' → Convert: scrii ce dai și ce primești, din ecranul Confirm Order. Fără comision separat.</span>' +
+      coinIn('Din (ce dai)', 'from', ['USDC', 'USDT'].concat(held)) + field('Cantitate dată', 'fromQty', F.fromQty || '', 'inputmode="decimal" autocomplete="off" data-live="fromQty" required') + '<div id="livePreview2">' + maxBtn + '</div>' +
+      coinIn('În (ce primești)', 'to', held.concat(['USDC', 'USDT'])) + field('Cantitate primită (To)', 'toQty', F.toQty || '', 'inputmode="decimal" autocomplete="off" data-live="toQty" required') +
+      '<div id="livePreview">' + convertPreview() + '</div>' +
+      '<div id="usdWrap" class="col" style="gap:6px"' + (both ? '' : ' hidden') + '>' + field('Valoarea în $ (monedă în monedă)', 'usd', F.usd || '', 'inputmode="decimal" autocomplete="off" data-live="usd" placeholder="goală = după prețul de acum"') + '<span class="tiny muted">Dacă o lași goală, folosesc prețul de acum (vezi Valoare mai sus).</span></div>' +
+      '<div class="field"><label for="f_date">Data</label><input id="f_date" class="input" type="datetime-local" name="date" value="' + esc(F.date || FC.localISO()) + '" data-live="date"></div>' + editDel(),
+      A.edit ? 'Salvează modificarea' : 'Salvează convertul', 'convert');
+  }
+  function convertEstimate() {
+    const F = UI.form, pr = (c) => (FC.isStable(c) ? 1 : (S.prices[c] && S.prices[c].p) || 0);
+    const from = String(F.from || '').trim().toUpperCase(), to = String(F.to || '').trim().toUpperCase();
+    const fq = num(F.fromQty) || 0, tq = num(F.toQty) || 0;
+    if (FC.isStable(from)) return fq; if (FC.isStable(to)) return tq;
+    return pr(to) * tq || pr(from) * fq || 0;
+  }
+  function convertPreview() {
+    const F = UI.form;
+    const from = String(F.from || '').trim().toUpperCase(), to = String(F.to || '').trim().toUpperCase();
+    const fq = num(F.fromQty) || 0, tq = num(F.toQty) || 0;
+    if (!from || !to || !(fq > 0) || !(tq > 0)) return '';
+    const v = num(F.usd) || convertEstimate();
+    return '<div class="card col" style="gap:6px">' + kv('Curs', '1 ' + esc(to) + ' = ' + fmtSmall(fq / tq, smallDec(fq / tq)) + ' ' + esc(from)) +
+      kv('Invers', '1 ' + esc(from) + ' = ' + fmtSmall(tq / fq, smallDec(tq / fq)) + ' ' + esc(to)) + (v ? kv('Valoare', usd(v)) : '') + kv('Comision', '0') + '</div>';
+  }
+
   /* --- calculator de dobândă (Economii). Nu salvează nimic; folosește aceeași regulă ca și contul. --- */
   function calcChart(ser, endLabel) {
     if (ser.length < 2) return '';
@@ -1306,6 +1388,8 @@
         '<input type="hidden" name="id" value="' + esc(e.id) + '">', 'Salvează', 'savInt');
     }
     if (s === 'savCalc') return savCalcSheet();
+    if (s === 'incCalc') return incCalcSheet();
+    if (s === 'convert') return convertSheet();
     if (s === 'inbox') return inboxSheet();
     if (s === 'payRule') return payRuleSheet();
     if (s === 'savSet') return formSheet('Soldul real din cont', field('Sold acum (lei)', 'amount', FC.savingsBalance(S) || '', 'inputmode="decimal" required') + '<span class="small muted" style="line-height:1.5">Pui cifra din aplicația băncii. Nu mută bani din fonduri, doar corectează soldul.</span>', 'Salvează', 'savSet');
@@ -1579,11 +1663,12 @@
     cxEdit: (d) => {
       const e = S.crypto.find((x) => x.id === d.id); if (!e) return;
       const name = e.kind === 'trade' ? 'trade' : e.kind;
+      if (e.kind === 'convert') return openSheet('convert', { edit: e.id, from: e.from, fromQty: numIn(e.fromQty), to: e.coin, toQty: numIn(e.qty), usd: FC.isStable(e.from) || FC.isStable(e.coin) ? '' : numIn(e.usd), date: (e.date || '').slice(0, 16) });
       openSheet(name, { edit: e.id, side: e.side, coin: e.coin, qty: numIn(e.qty), usd: numIn(e.usd), lei: numIn(e.lei), fund: e.fund, date: (e.date || '').slice(0, 16), ref: e.refRate || null });
     },
     cxDel: (d) => {
       const e = S.crypto.find((x) => x.id === d.id); if (!e) return;
-      const what = e.kind === 'trade' ? (e.side === 'sell' ? 'vânzarea de ' : 'cumpărarea de ') + qty(e.qty) + ' ' + e.coin : e.kind === 'deposit' ? 'depunerea de ' + usd(e.usd) : 'retragerea de ' + usd(e.usd);
+      const what = e.kind === 'convert' ? 'convertul ' + qty(e.fromQty) + ' ' + e.from + ' → ' + qty(e.qty) + ' ' + e.coin : e.kind === 'trade' ? (e.side === 'sell' ? 'vânzarea de ' : 'cumpărarea de ') + qty(e.qty) + ' ' + e.coin : e.kind === 'deposit' ? 'depunerea de ' + usd(e.usd) : 'retragerea de ' + usd(e.usd);
       ask('Ștergi ' + what + ' din ' + (e.date || '').slice(0, 10).split('-').reverse().join('.') + '?', 'Șterge', guard(() => { FC.cryptoDeleteEvent(S, e.id); closeSheet(); commit('Operațiune ștearsă'); refreshMarket(false).then(startLive); }));
     },
     cash: guard((d) => {
@@ -1602,6 +1687,7 @@
     payMainSet: (d) => { S.settings.pay.mainCard = d.v; commit('Card principal: ' + d.v); render(); },
     payTest: () => { FC.payIngest(S, [{ id: 'test-' + FC.uid(), merchant: 'Plată de test', card: S.settings.pay.mainCard || 'Card de test', amount: '1,00 RON' }]); commit('Plată de test adăugată în De aprobat'); render(); },
     calcSet: (d) => { UI.form[d.k] = d.v; UI.full = true; render(); },
+    incCalc: () => openSheet('incCalc', { mode: 'simple', target: '', fund: EXP(), base: '', baseType: INC()[0], restType: INC()[INC().length - 1] }),
     savCalc: () => { const s = S.settings.savings, b = Math.round(FC.savingsBalance(S) || 0); openSheet('savCalc', { mode: 'earn', rate: numIn(+(s.apr * 100).toFixed(4)), tax: numIn(+(s.tax * 100).toFixed(2)), amt: b ? String(b) : '500', start: b ? String(b) : '0', dep: '50', freq: 'm', n: '2', unit: 'y', gmode: 'income', want: '50', per: 'week', target: '5000', tview: 'y' }); },
     catDel: (d) => ask('Ștergi categoria „' + d.c + '”? Tranzacțiile vechi o păstrează.', 'Șterge', () => { S.settings.categories = S.settings.categories.filter((c) => c !== d.c); commit(); render(); }),
     cashOrd: (d) => { const o = S.settings.cashOrder, i = o.indexOf(d.f), j = i + (+d.d); if (i < 0 || j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; commit(); render(); },
@@ -1644,6 +1730,11 @@
       const p = { side, coin: f.coin.value, qty: num(f.qty), usd: num(f.usd), date: f.date.value }, ed = UI.args.edit;
       if (ed) FC.cryptoEditEvent(S, ed, p); else FC.cryptoTrade(S, p);
       closeSheet(); commit(ed ? (side === 'buy' ? 'Cumpărare modificată' : 'Vânzare modificată') : side === 'buy' ? 'Cumpărare salvată' : 'Vânzare salvată'); refreshMarket(false).then(startLive);
+    },
+    convert: (f) => {
+      const p = { from: f.from.value, fromQty: num(f.fromQty), to: f.to.value, toQty: num(f.toQty), usd: (f.usd && num(f.usd)) || convertEstimate(), date: f.date.value }, ed = UI.args.edit;
+      if (ed) FC.cryptoEditEvent(S, ed, p); else FC.cryptoConvert(S, p);
+      closeSheet(); commit(ed ? 'Convert modificat' : 'Convert salvat: ' + p.from.trim().toUpperCase() + ' → ' + p.to.trim().toUpperCase()); refreshMarket(false).then(startLive);
     },
     withdraw: (f) => {
       const p = { usd: num(f.usd), lei: num(f.lei), fund: f.fund.value, date: f.date.value };
@@ -2037,6 +2128,7 @@
       UI.form[el.dataset.live] = el.value;
       if (UI.sheet === 'deposit' && el.dataset.live === 'date') { UI.form.ref = null; loadRefRate(el.value); }
       updateLivePreview();
+      if (UI.sheet === 'convert') { const w = document.getElementById('usdWrap'), F = UI.form; if (w) w.hidden = !(F.from && F.to && !FC.isStable(String(F.from).trim()) && !FC.isStable(String(F.to).trim())); }
       return;
     }
     if (el.dataset.a2 && el.type !== 'checkbox' && el.type !== 'file') onSettingInput(el);
