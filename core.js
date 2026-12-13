@@ -43,6 +43,8 @@
       cashOrder: ['Rezervă', 'Achiziție', 'Investiții'],
       binance: { cardFee: 0.036, tradeFee: 0.001, bnbDiscount: 0.25, payFeeInBnb: true, cryptoFund: 'Investiții' },
       savings: { name: 'Cont de economii', apr: 0.0275, tax: 0.10, fund: 'Investiții', payDay: 1, setupThrough: null },
+      // dobânzile depozitelor la termen în lei (BT, verificate pe 11.12.2026); m = la scadență, l = plătită lunar. Se pot schimba din aplicație.
+      depositRates: { bank: 'BT', date: '2026-12-11', m: { 1: 0.042, 3: 0.0475, 6: 0.05, 12: 0.054, 24: 0.0585, 36: 0.0625 }, l: { 3: 0.045, 6: 0.0475, 12: 0.0525 } },
       lock: { enabled: false, credId: null },
       discreet: false,
       lastExport: null,
@@ -75,6 +77,7 @@
       crypto: [],      // depuneri, tranzacții, retrageri, recompense, poziții de start
       cash: [],        // bancnote și euro puși deoparte
       savings: [],     // contul de economii
+      deposits: [],    // depozite la termen (Locked): sumă, perioadă, dobândă, data scadenței (1.16.0)
       earn: [],        // poziții Binance Earn (până la 1.15.0; după primul raport rămân doar ca istoric)
       earnReport: null, // Earn din rapoarte: ultimul raport, soldurile și perioada (1.15.0)
       recurring: [],   // plăți recurente
@@ -239,7 +242,9 @@
     if (!t) return;
     if (t.link) {
       // ștergem și evenimentul legat (depunere crypto, economii, schimb euro)
-      ['crypto', 'savings', 'cash'].forEach((k) => { state[k] = state[k].filter((e) => e.id !== t.link); });
+      const isDep = (state.deposits || []).some((d) => d.id === t.link);
+      ['crypto', 'savings', 'cash', 'deposits'].forEach((k) => { state[k] = (state[k] || []).filter((e) => e.id !== t.link); });
+      if (isDep) state.tx = state.tx.filter((x) => x.link !== t.link);   // depozitul are și tranzacția de închidere: pleacă împreună
     }
     state.tx = state.tx.filter((x) => x.id !== id);
   }
@@ -1026,6 +1031,111 @@
     });
     return r2(b);
   }
+  /* ---------- Depozite la termen (Locked) ----------
+     Banii pleacă din fond la constituire. Dobânda e fixă, calculată pe zile (an de 365 de zile), cu impozitul reținut.
+     La scadență (sau la plata lunară) dobânda netă se înregistrează când o închizi: suma reală din aplicația băncii. */
+  const dDays = (a, b) => Math.round((new Date(String(b).slice(0, 10) + 'T12:00') - new Date(String(a).slice(0, 10) + 'T12:00')) / 864e5);
+  function addMonths(ymd, n) {
+    const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);
+    const t = new Date(y, m - 1 + n, 1), dim = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+    return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(Math.min(d, dim));
+  }
+  function depositRate(state, months, payout) {
+    const R = state.settings.depositRates || {}, t = payout === 'monthly' ? R.l || {} : R.m || {};
+    return t[months] != null ? t[months] : null;
+  }
+  function depositCheck(p) {
+    const amount = r2(parseFloat(p.amount) || 0), apr = parseFloat(p.apr), months = parseInt(p.months, 10) || 0;
+    if (!(amount > 0)) throw new Error('Scrie suma depozitului.');
+    if (!(apr >= 0) || apr > 1) throw new Error('Scrie dobânda pe an (de exemplu 5,40%).');
+    const start = String(p.start || localISO()).slice(0, 10), end = String(p.end || (months ? addMonths(start, months) : '')).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(end) || end <= start) throw new Error('Data dobânzii (scadența) trebuie să fie după data constituirii.');
+    const tax = p.tax == null || p.tax === '' ? 0.10 : parseFloat(p.tax);
+    return { amount, apr, months, start, end, tax: tax >= 0 && tax < 1 ? tax : 0.10, payout: p.payout === 'monthly' ? 'monthly' : 'maturity', name: String(p.name || 'Depozit').slice(0, 60), autoRenew: !!p.autoRenew };
+  }
+  // dobânda netă pe o perioadă (de la start până la `upto`, cel mult până la scadență)
+  function depositInterest(d, uptoISO) {
+    const to = uptoISO ? (String(uptoISO).slice(0, 10) < d.end ? String(uptoISO).slice(0, 10) : d.end) : d.end;
+    const days = Math.max(0, dDays(d.start, to));
+    const gross = d.amount * d.apr * days / 365;
+    return { days, total: dDays(d.start, d.end), gross: r2(gross), net: r2(gross * (1 - d.tax)) };
+  }
+  function depositAdd(state, p) {
+    const c = depositCheck(p);
+    const d = Object.assign({ id: uid(), status: 'active', fund: p.fund || state.settings.savings.fund, created: localISO() }, c);
+    state.deposits = state.deposits || [];
+    state.deposits.push(d);
+    if (!p.noTx) addTx(state, { kind: 'invest', fund: d.fund, amount: d.amount, date: d.start + 'T09:00', cat: 'Economii', note: d.name + ' · ' + (d.months ? d.months + ' luni' : 'depozit'), src: 'deposit', link: d.id });
+    return d;
+  }
+  function depositEdit(state, id, p) {
+    const d = (state.deposits || []).find((x) => x.id === id);
+    if (!d) throw new Error('Depozitul nu mai există.');
+    if (d.status !== 'active') throw new Error('Depozitul e închis. Șterge închiderea ca să-l modifici.');
+    const c = depositCheck(Object.assign({}, d, p));
+    Object.assign(d, c, { fund: p.fund || d.fund });
+    const t = state.tx.find((x) => x.link === id && x.kind === 'invest');
+    if (t) updateTx(state, t.id, { amount: d.amount, fund: d.fund, date: d.start + 'T09:00', note: d.name + ' · ' + (d.months ? d.months + ' luni' : 'depozit') });
+    return d;
+  }
+  /* Închidere la scadență: dobânda netă reală (implicit cea calculată), apoi banii se întorc în fond sau depozitul se prelungește. */
+  function depositClose(state, id, p) {
+    const d = (state.deposits || []).find((x) => x.id === id);
+    if (!d || d.status !== 'active') throw new Error('Depozitul nu e activ.');
+    const date = String(p.date || d.end).slice(0, 10);
+    const interest = p.interest === '' || p.interest == null ? depositInterest(d, date).net : r2(parseFloat(p.interest));
+    if (!(interest >= 0)) throw new Error('Scrie dobânda netă primită (0 dacă l-ai spart înainte de termen).');
+    const fund = p.fund || d.fund;
+    d.status = 'closed'; d.closedAt = date; d.interest = interest; d.action = p.action === 'renew' ? 'renew' : 'withdraw';
+    let next = null;
+    if (d.action === 'renew') {
+      const cap = !!p.capitalize, months = parseInt(p.months, 10) || d.months;
+      const apr = p.apr != null && p.apr !== '' ? parseFloat(p.apr) : (depositRate(state, months, d.payout) != null ? depositRate(state, months, d.payout) : d.apr);
+      next = depositAdd(state, { amount: r2(d.amount + (cap ? interest : 0)), apr, months, start: date, payout: d.payout, name: d.name, tax: d.tax, autoRenew: d.autoRenew, fund: d.fund, noTx: true });
+      next.prev = d.id; d.next = next.id;
+      if (!cap && interest > 0) addTx(state, { kind: 'divest', fund, amount: interest, date: date + 'T10:00', cat: 'Economii', note: 'Dobândă ' + d.name, src: 'deposit', link: d.id });
+    } else {
+      addTx(state, { kind: 'divest', fund, amount: r2(d.amount + interest), date: date + 'T10:00', cat: 'Economii', note: 'Scadență ' + d.name + (interest ? ' (cu dobândă ' + interest + ' lei)' : ''), src: 'deposit', link: d.id });
+    }
+    return { closed: d, next };
+  }
+  // anulează închiderea (de ex. o sumă greșită): depozitul redevine activ, prelungirea și banii întorși dispar
+  function depositReopen(state, id) {
+    const d = (state.deposits || []).find((x) => x.id === id);
+    if (!d || d.status !== 'closed') throw new Error('Depozitul nu e închis.');
+    if (d.next) {
+      const n = state.deposits.find((x) => x.id === d.next);
+      if (n && n.status !== 'active') throw new Error('Prelungirea lui e deja închisă. Anulează întâi închiderea aceea.');
+      state.deposits = state.deposits.filter((x) => x.id !== d.next);
+    }
+    state.tx = state.tx.filter((t) => !(t.link === id && t.kind === 'divest'));
+    delete d.closedAt; delete d.interest; delete d.action; delete d.next; d.status = 'active';
+    return d;
+  }
+  function depositDelete(state, id) {
+    const d = (state.deposits || []).find((x) => x.id === id);
+    if (!d) return;
+    if (d.next) throw new Error('Depozitul a fost prelungit. Șterge întâi prelungirea sau anulează închiderea.');
+    if (d.prev) { const pv = state.deposits.find((x) => x.id === d.prev); if (pv) { depositReopen(state, pv.id); return; } }
+    state.tx = state.tx.filter((t) => t.link !== id);
+    state.deposits = state.deposits.filter((x) => x.id !== id);
+  }
+  function depositsBalance(state, uptoISO) {
+    const at = uptoISO ? String(uptoISO).slice(0, 10) : '9999-12-31';
+    return r2((state.deposits || []).filter((d) => d.start <= at && (!d.closedAt || d.closedAt > at)).reduce((a, d) => a + d.amount, 0));
+  }
+  function depositsSummary(state, nowISO) {
+    const today = String(nowISO || localISO()).slice(0, 10);
+    const active = (state.deposits || []).filter((d) => d.status === 'active').map((d) => {
+      const acc = depositInterest(d, today), full = depositInterest(d);
+      return Object.assign({}, d, { accrued: acc.net, atEnd: full.net, daysLeft: Math.max(0, dDays(today, d.end)), progress: full.days ? Math.min(1, acc.days / full.days) : 1, due: today >= d.end,
+        monthly: d.payout === 'monthly' ? r2(d.amount * d.apr / 12 * (1 - d.tax)) : null });
+    }).sort((a, b) => (a.end < b.end ? -1 : 1));
+    const closed = (state.deposits || []).filter((d) => d.status === 'closed').sort((a, b) => (a.closedAt < b.closedAt ? 1 : -1));
+    return { active, closed, total: r2(active.reduce((a, d) => a + d.amount, 0)), accrued: r2(active.reduce((a, d) => a + d.accrued, 0)),
+      atEnd: r2(active.reduce((a, d) => a + d.atEnd, 0)), received: r2(closed.reduce((a, d) => a + (d.interest || 0), 0)), next: active[0] || null, due: active.filter((d) => d.due).length };
+  }
+
   /* Dobânda: procent anual, calculată zilnic pe sold, plătită lunar în ziua „payDay” (ex. 19), cu impozitul deja reținut.
      O plată din ziua P acoperă zilele de după plata anterioară până la P inclusiv. */
   const dayAdd = (key, n) => { const d = new Date(key + 'T12:00'); d.setDate(d.getDate() + n); return dayOf(localISO(d)); };
@@ -1163,12 +1273,22 @@
     return { dep, run: savCalcRun(Object.assign({}, o, { dep })), already: false };
   }
 
-  /* ---------- venit pasiv: dobândă + recompense Earn ---------- */
+  /* ---------- venit pasiv: dobândă + recompense Earn + venituri pasive (Honeygain etc.) ---------- */
+  // un tip de venit e „pasiv” dacă e bifat în Setări sau dacă numele lui spune asta (Pasiv, Honeygain)
+  function isPassiveType(state, type) {
+    if (!type) return false;
+    const L = state.settings.passiveTypes;
+    if (Array.isArray(L) && L.indexOf(type) >= 0) return true;
+    return /pasiv|passive|honeygain/i.test(type);
+  }
   function passiveIncome(state, fromISO, toISO) {
     const rate = state.fx.usdRon || 4.8;
     const price = (c) => (c === 'USDT' || c === 'USDC' ? 1 : (state.prices[c] && state.prices[c].p) || 0);
     let interest = 0, earnLei = 0, earnEstimatedLei = 0, reviewCount = 0;
     state.savings.forEach((e) => { if (e.kind === 'interest' && e.date >= fromISO && e.date < toISO) interest += e.amount; });
+    let deposits = 0, apps = 0;
+    (state.deposits || []).forEach((d) => { if (d.status === 'closed' && d.interest && d.closedAt >= fromISO.slice(0, 10) && d.closedAt < toISO.slice(0, 10)) deposits += d.interest; });
+    state.tx.forEach((t) => { if (t.kind === 'income' && isPassiveType(state, t.sub) && t.date >= fromISO && t.date < toISO) apps += t.amount; });   // Honeygain și alte venituri pasive
     state.crypto.forEach((e) => { if (e.kind === 'reward' && !e.archived && e.date >= fromISO && e.date < toISO) { if (rewardNeedsReview(e)) reviewCount++; else if (e.est) earnEstimatedLei += e.qty * price(e.coin) * rate; else if (e.incomeClass !== 'correction') earnLei += (e.src === 'earnReport' && e.usd != null ? e.usd : e.qty * price(e.coin)) * rate; } });
     const a = new Date(fromISO).getTime(), b = Math.min(Date.now(), new Date(toISO).getTime());
     if (b > a) (state.earn || []).forEach((e) => {
@@ -1176,7 +1296,7 @@
       const q = Math.max(0, earnAccrued(e, b).acc - earnAccrued(e, a).acc);
       earnEstimatedLei += q * price(e.coin) * rate;
     });
-    return { interest: r2(interest), earnLei: r2(earnLei), earnEstimatedLei: r2(earnEstimatedLei), reviewCount, total: r2(interest + earnLei) };
+    return { interest: r2(interest + deposits), savingsInterest: r2(interest), deposits: r2(deposits), apps: r2(apps), earnLei: r2(earnLei), earnEstimatedLei: r2(earnEstimatedLei), reviewCount, total: r2(interest + deposits + apps + earnLei) };
   }
   function passiveYearEstimate(state) {
     const s = state.settings.savings, rate = state.fx.usdRon || 4.8;
@@ -1184,7 +1304,10 @@
     const R = state.earnReport && state.earnReport.mode === 'report' ? state.earnReport : null;
     const pr = (c) => (isStable(c) ? 1 : (state.prices[c] && state.prices[c].p) || 0);
     const earn = (R ? (R.positions || []).reduce((x, p) => x + p.qty * pr(p.coin) * (p.apr || 0), 0) : earnSummary(state).reduce((x, e) => x + (e.yearUsd || 0), 0)) * rate;
-    return { savings: r2(sav), earn: r2(earn), total: r2(sav + earn) };
+    const dep = (state.deposits || []).filter((d) => d.status === 'active').reduce((x, d) => x + d.amount * d.apr * (1 - d.tax), 0);
+    const now = new Date(), yAgo = localISO(new Date(now.getTime() - 365 * 864e5));
+    const apps = state.tx.filter((t) => t.kind === 'income' && isPassiveType(state, t.sub) && t.date >= yAgo).reduce((x, t) => x + t.amount, 0);   // ce a adus în ultimul an
+    return { savings: r2(sav), deposits: r2(dep), earn: r2(earn), apps: r2(apps), total: r2(sav + dep + earn + apps) };
   }
 
   /* ---------- corecturi (când ceva nu s-a importat bine) ---------- */
@@ -1304,8 +1427,8 @@
     const b = balances(state);
     const funds = fundsTotal(b);
     const crypto = cryptoValue(state);
-    const sav = savingsBalance(state);
-    return { funds, crypto: crypto.valueLei, savings: sav, net: r2(funds + crypto.valueLei + sav), balances: b, cryptoDetail: crypto };
+    const sav = savingsBalance(state), dep = depositsBalance(state);
+    return { funds, crypto: crypto.valueLei, savings: r2(sav + dep), deposits: dep, net: r2(funds + crypto.valueLei + sav + dep), balances: b, cryptoDetail: crypto };
   }
   function snapshot(state, now) {
     const d = dayOf(localISO(now || new Date()));
@@ -1331,7 +1454,7 @@
           if (e.kind === 'withdraw') return s - e.lei;
           return s;
         }, 0);
-        v = r2(fundsTotal(balances(state, upto)) + savingsBalance(state, upto) + inCrypto);
+        v = r2(fundsTotal(balances(state, upto)) + savingsBalance(state, upto) + depositsBalance(state, upto) + inCrypto);
       }
       out.push({ d: key, v });
     }
@@ -1398,13 +1521,15 @@
     const cv = cryptoValue(state), sv = savingsReport(state);
     sv.accrued = savingsNext(state).accrued;               // dobândă câștigată, încă neplătită
     sv.interest = r2(sv.interest + sv.accrued); sv.balance = r2(sv.balance + sv.accrued);
-    const fr = feeReport(state);
-    const invested = cv.netInvestedLei + sv.principal, value = cv.valueLei + sv.balance;
+    const fr = feeReport(state), ds = depositsSummary(state);
+    const dp = { invested: ds.total, value: r2(ds.total + ds.accrued), pl: ds.accrued, plPct: ds.total > 0 ? ds.accrued / ds.total : 0, received: ds.received, count: ds.active.length };
+    const invested = cv.netInvestedLei + sv.principal + dp.invested, value = cv.valueLei + sv.balance + dp.value;
     const pl = value - invested;
     return {
       invested: r2(invested), value: r2(value), pl: r2(pl), plPct: invested > 0 ? pl / invested : 0,
       crypto: { invested: cv.netInvestedLei, value: cv.valueLei, pl: cv.realPlLei, plPct: cv.netInvestedLei > 0 ? cv.realPlLei / cv.netInvestedLei : 0, detail: cv },
       savings: Object.assign({ pl: sv.interest, plPct: sv.principal > 0 ? sv.interest / sv.principal : 0 }, sv),
+      deposits: dp,
       fees: fr.total
     };
   }
@@ -1629,7 +1754,7 @@
     balances, fundsTotal, incomeAlloc, incomeNeeded, makeTx, addTx, updateTx, deleteTx,
     cashSummary, addCash, exchangeEur,
     cryptoDeposit, cryptoTrade, cryptoConvert, convertAvailable, isStable, cryptoWithdraw, cryptoReward, cryptoEditEvent, cryptoDeleteEvent, cryptoCheck, cryptoReplay, cryptoValue,
-    earnAdd, earnLog, parseEarnSheet, earnImportPlan, earnImportApply, earnReportSummary, earnHistPrice, rewardNeedsReview, classifyReward, cryptoHistory, cryptoEventLabel, earnSummary, savingsDeposit, savingsWithdraw, savingsBalance, accrueSavings,
+    earnAdd, earnLog, parseEarnSheet, earnImportPlan, earnImportApply, earnReportSummary, earnHistPrice, rewardNeedsReview, classifyReward, cryptoHistory, cryptoEventLabel, earnSummary, depositAdd, depositEdit, depositClose, depositReopen, depositDelete, depositsBalance, depositsSummary, depositInterest, depositRate, addMonths, isPassiveType, savingsDeposit, savingsWithdraw, savingsBalance, accrueSavings,
     runRecurring, periodStats, monthRange, monthsBack, feeReport, isExpense,
     payNorm, payRuleFor, payIsMain, payAmount, payIngest, payApprove, payRemember, payDismiss, payOverdue, defaultPay,
     netWorth, snapshot, worthSeries, validateBackup, exportRows, kindLabel,

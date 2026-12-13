@@ -1,5 +1,14 @@
 # Change Log — Fonduri
 
+## 1.16.0 · 13 decembrie 2026
+### Economii: Flexibil și Locked (depozite la termen)
+În Investiții → Economii ai acum un comutator Flexibil / Locked. Flexibil e contul de economii de până acum. La Locked adaugi depozite la termen cu nume, sumă, perioadă de 1–36 de luni, dobândă la scadență sau lunară, procent, impozit, data constituirii și data dobânzii (scadența). Toate se pot modifica. Dobânda și scadența se completează singure după grila Banca Transilvania pentru lei, verificată pe 11.12.2026: 1 lună 4,20%, 3 luni 4,75%, 6 luni 5,00%, 12 luni 5,40%, 24 de luni 5,85%, 36 de luni 6,25%. La plata lunară: 4,50%, 4,75% și 5,25%.
+Fiecare depozit arată câte zile mai are, cât ai câștigat până azi și dobânda netă la scadență, calculată pe zile, cu impozitul de 10% reținut. Banii pleacă din fondul ales. La scadență scrii dobânda reală, apoi fie retragi banii în fond, fie prelungești depozitul, cu dobânda lăsată în depozit sau plătită în fond. O închidere se poate anula. Depozitele intră în valoarea totală, în raportul de investiții și, după încasare, în venitul pasiv. Backup-urile vechi se încarcă la fel.
+### Venit pasiv: Honeygain și alte aplicații
+Un tip de venit care se numește „Pasiv” sau „Honeygain” intră la venitul pasiv, în Investiții → Raport, în Statistici și în filtrul „Venit pasiv” din Istoric, lângă dobânzi și Earn.
+### 25% / 50% / 75% / Max la crypto
+La Cumpără și Vinde, sub cantitate apar butoanele 25%, 50%, 75% și Max. La cumpărare, procentul se ia din dolarii liberi. La vânzare, se ia din cât ai din moneda aleasă. Cealaltă sumă se completează după prețul de acum, iar tu o poți corecta după exchange. Max apare și la retragerea în lei, iar butonul „Tot” la retragerea din contul de economii.
+
 ## 1.15.7 · 13 decembrie 2026
 ### Butonul de import Earn merge
 „Trec pe rapoarte și import” nu făcea nimic la portofoliile în care o vânzare veche folosise și monede din Earn-ul estimat. După scoaterea estimărilor, verificarea vânzărilor vechi dădea eroare, iar eroarea nu era afișată. Acum vânzările de dinainte de trecerea pe rapoarte nu se mai verifică din nou. Cantitățile se aliniază oricum cu exchange-ul la import, iar vânzările noi se verifică în continuare ca până acum.

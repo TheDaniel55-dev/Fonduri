@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const APP_VERSION = '1.15.7';            // aceeași cu VERSION din sw.js (verificat de teste)
+  const APP_VERSION = '1.16.0';            // aceeași cu VERSION din sw.js (verificat de teste)
   const APP_DATE = '13 decembrie 2026';
   const KEY = 'fonduri.data.v1';
   const $app = document.getElementById('app');
@@ -475,7 +475,8 @@
       passiveCard() +
       '<section class="card col" style="gap:10px"><h2 style="font-size:17px">Pe fiecare investiție</h2>' +
       inZone('crypto', () => block('Crypto (' + esc(EXCH()) + ')', ir.crypto.invested, ir.crypto.value, ir.crypto.pl, ir.crypto.plPct, kv('Din care Earn', 'inclus în monede') + kv('Fee-uri plătite', cm(ir.fees)))) +
-      inZone('savings', () => block(esc(S.settings.savings.name), ir.savings.principal, ir.savings.balance, ir.savings.interest, ir.savings.plPct, kv('Dobândă netă primită', cm(ir.savings.interest - ir.savings.accrued)) + kv('Câștigată, încă neplătită', cm(ir.savings.accrued)))) + '</section>' +
+      inZone('savings', () => block(esc(S.settings.savings.name), ir.savings.principal, ir.savings.balance, ir.savings.interest, ir.savings.plPct, kv('Dobândă netă primită', cm(ir.savings.interest - ir.savings.accrued)) + kv('Câștigată, încă neplătită', cm(ir.savings.accrued)))) +
+      (ir.deposits.count ? inZone('savings', () => block('Depozite la termen', ir.deposits.invested, ir.deposits.value, ir.deposits.pl, ir.deposits.plPct, kv('Dobândă câștigată, încă neplătită', cm(ir.deposits.pl)) + (ir.deposits.received ? kv('Dobândă primită din depozite închise', cm(ir.deposits.received)) : ''))) : '') + '</section>' +
       (coins.length ? inZone('crypto', () => '<section class="card col" style="gap:8px"><div class="row between"><h2 style="font-size:17px">Monede, de la cea mai bună</h2><span class="small muted">cost → acum</span></div>' +
         coins.map((c) => '<div class="row between"><span class="row" style="gap:8px"><b>' + esc(c.coin) + '</b><span class="small muted m">' + cmU(c.costUsd) + ' → ' + cmU(c.valueUsd) + '</span></span><span class="m ' + (c.plUsd >= 0 ? 'green' : 'red') + '" style="font-weight:600">' + cmsU(c.plUsd) + ' <span class="small">' + sign(c.plPct * 100, (n) => fmt(n, 1)) + '%</span></span></div>').join('') + '</section>') : '');
   }
@@ -484,9 +485,9 @@
     const m = FC.passiveIncome(S, a, b);
     const y = FC.passiveIncome(S, FC.localISO(new Date(Date.now() - 365 * 864e5)), FC.localISO(new Date(Date.now() + 864e5)));
     const est = FC.passiveYearEstimate(S), nx = FC.savingsNext(S);
-    return '<section class="card col" style="gap:8px"><div class="row between"><h2 style="font-size:17px">Venit pasiv</h2><span class="small muted">dobândă + Earn</span></div>' +
+    return '<section class="card col" style="gap:8px"><div class="row between"><h2 style="font-size:17px">Venit pasiv</h2><span class="small muted">dobândă + Earn + aplicații</span></div>' +
       '<div class="grid3"><div class="col"><span class="tiny muted">Luna asta</span><span class="m green" style="font-weight:600">+' + cm(m.total + nx.accrued) + '</span></div><div class="col"><span class="tiny muted">Ultimele 12 luni</span><span class="m green" style="font-weight:600">+' + cm(y.total) + '</span></div><div class="col"><span class="tiny muted">Pe an, estimat</span><span class="m green" style="font-weight:600">+' + cm(est.total) + '</span></div></div>' +
-      kv('Dobândă primită luna asta', cm(m.interest)) + kv('Dobândă câștigată, încă neplătită', cm(nx.accrued)) + kv('Recompense confirmate (valoare la prețul actual)', cm(m.earnLei)) + kv('Earn estimat, neconfirmat', cm(m.earnEstimatedLei)) + (m.reviewCount ? '<button class="link" data-a="page" data-p="settings">Diferențe Earn vechi de verificat: ' + m.reviewCount + '</button>' : '') +
+      kv('Dobândă primită luna asta', cm(m.interest)) + kv('Dobândă câștigată, încă neplătită', cm(nx.accrued)) + (m.apps || y.apps ? kv('Aplicații (Honeygain etc.) luna asta', cm(m.apps)) : '') + kv('Recompense confirmate (valoare la prețul actual)', cm(m.earnLei)) + kv('Earn estimat, neconfirmat', cm(m.earnEstimatedLei)) + (m.reviewCount ? '<button class="link" data-a="page" data-p="settings">Diferențe Earn vechi de verificat: ' + m.reviewCount + '</button>' : '') +
       '<span class="tiny muted">Earn la prețul de acum.</span></section>';
   }
   function dualChart(ser) {
@@ -702,6 +703,29 @@
       '<span class="tiny muted" style="line-height:1.5">Pornit pe o monedă, tot ce ai din ea în Spot trece singur în Earn Flexible, la fel ca pe ' + esc(EXCH()) + '. Intră și ce cumperi de acum înainte, iar la vânzare se scoate singur.</span>' + rows + '</section>';
   }
   function savingsBody() {
+    const seg = '<div class="seg" style="grid-template-columns:1fr 1fr"><button class="' + (UI.savSeg !== 'locked' ? 'on' : '') + '" data-a="savSeg" data-v="flex">Flexibil</button><button class="' + (UI.savSeg === 'locked' ? 'on' : '') + '" data-a="savSeg" data-v="locked">Locked (depozite)</button></div>';
+    return seg + (UI.savSeg === 'locked' ? depositsBody() : savingsFlexBody());
+  }
+  /* ----- depozite la termen ----- */
+  function depositsBody() {
+    const D = FC.depositsSummary(S), R = S.settings.depositRates || {};
+    const dd = (x) => { const d = new Date(x + 'T12:00'); return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); };
+    const card = (d) => '<section class="card col" style="gap:10px"><div class="row between"><span class="col" style="gap:2px"><b>' + esc(d.name) + '</b><span class="small muted">' + (d.months ? d.months + ' ' + (d.months === 1 ? 'lună' : 'luni') + ', ' : '') + fmt(d.apr * 100, 2) + '% pe an, ' + (d.payout === 'monthly' ? 'dobândă lunară' : 'dobândă la scadență') + '</span></span><span class="m" style="font-size:20px;font-weight:600">' + cm(d.amount, 2) + '</span></div>' +
+      '<div style="height:6px;border-radius:4px;background:var(--bg);overflow:hidden"><div style="height:100%;width:' + Math.round(d.progress * 100) + '%;background:var(--act)"></div></div>' +
+      '<div class="row between small"><span class="muted">' + esc(dd(d.start)) + '</span><span class="' + (d.due ? 'green' : 'soft') + '">' + (d.due ? 'A ajuns la scadență' : 'încă ' + d.daysLeft + ' zile') + '</span><span class="muted">' + esc(dd(d.end)) + '</span></div>' +
+      kv('Dobânda netă la scadență', '<span class="green">+' + cm(d.atEnd, 2) + '</span>') + kv('Câștigat până azi', '+' + cm(d.accrued, 2)) + (d.monthly ? kv('Primești lunar', '≈ ' + cm(d.monthly, 2)) : '') + (d.autoRenew ? kv('La scadență', 'se prelungește') : '') +
+      '<div class="grid2"><button class="btn ' + (d.due ? 'primary' : '') + '" data-a="depClose" data-id="' + d.id + '">' + (d.due ? 'Încasez dobânda' : 'Închid') + '</button><button class="btn" data-a="depEdit" data-id="' + d.id + '">Modific</button></div></section>';
+    const top = '<section class="card col" style="gap:12px;border-radius:28px;padding:20px"><span class="small muted">În depozite</span><span class="big m" style="font-size:42px">' + bigM(D.total) + '</span>' +
+      '<div class="grid3"><div class="col"><span class="tiny muted">Câștigat până azi</span><span class="m green" style="font-weight:600">+' + cm(D.accrued, 2) + '</span></div><div class="col"><span class="tiny muted">La scadențe</span><span class="m green" style="font-weight:600">+' + cm(D.atEnd, 2) + '</span></div><div class="col"><span class="tiny muted">Primit până acum</span><span class="m" style="font-weight:600">' + cm(D.received, 2) + '</span></div></div>' +
+      (D.next ? '<span class="small soft">Următoarea dobândă: ' + esc(dd(D.next.end)) + ', ≈ ' + cm(D.next.atEnd, 2) + ' net.</span>' : '') +
+      '<button class="btn primary block" data-a="depNew">' + ic('plus', 18, 2) + 'Depozit nou</button>' +
+      '<span class="tiny muted" style="line-height:1.5">Dobânzile propuse sunt cele ' + esc(R.bank || 'BT') + ' pentru lei' + (R.date ? ', verificate pe ' + esc(R.date.split('-').reverse().join('.')) : '') + '; le poți schimba la fiecare depozit. Dobânda e fixă, pe zile, cu impozitul de 10% reținut.</span></section>';
+    const closed = D.closed.slice(0, 10).map((d) => '<div class="list-row"><span class="badge" style="background:rgba(75,156,211,.16);color:#6FB3E2">' + ic(d.action === 'renew' ? 'repeat' : 'out', 18) + '</span><span class="grow"><span class="t">' + esc(d.name) + ' · ' + cm(d.amount, 0) + '</span><span class="s">' + esc(dd(d.closedAt)) + (d.action === 'renew' ? ', prelungit' : ', retras') + '</span></span><span class="v m green">+' + cm(d.interest || 0, 2) + '</span>' +
+      '<button class="icon-btn" data-a="depReopen" data-id="' + d.id + '" aria-label="Anulează închiderea" style="width:36px;height:36px">' + ic('refresh', 16) + '</button></div>').join('');
+    return top + (D.active.length ? D.active.map(card).join('') : '<div class="card empty">Niciun depozit activ. Apasă „Depozit nou” ca să-l adaugi pe cel din BT.</div>') +
+      (closed ? '<h2 style="font-size:17px;margin:4px 4px 0">Închise</h2><div class="card tight">' + closed + '</div>' : '');
+  }
+  function savingsFlexBody() {
     const s = S.settings.savings, bal = FC.savingsBalance(S);
     if (!S.savings.length) return '<section class="card col" style="gap:12px;border-radius:28px;padding:20px"><span class="disp" style="font-size:20px;font-weight:600">Configurează contul de economii</span>' +
       '<span class="small soft" style="line-height:1.5">Spune-mi în ce zi primești dobânda, de când ai contul, cât ai depus și câtă dobândă ai primit până acum. De acolo aplicația calculează singură, zi de zi, cât câștigi.</span>' +
@@ -754,7 +778,7 @@
       statTile('Venituri', all.income, 'green') + statTile(UI.statsCat ? 'Cheltuit pe ' + UI.statsCat : 'Cheltuieli', st.expense, 'red') + '</div>' +
       (!UI.statsCat ? '<div class="card col" style="gap:6px">' + kv('Rămas după cheltuieli', '<span class="' + (all.saved >= 0 ? 'green' : 'red') + '">' + sign(Math.round(all.saved)) + ' lei</span>') +
         kv('Din fondul ' + EXP(), lei(Math.round(all.fromCheltuieli))) + kv('Din alte fonduri', lei(Math.round(all.fromFunds))) + kv('Investit (crypto, economii)', lei(Math.round(all.invested))) +
-        (function () { const pi = FC.passiveIncome(S, range[0], range[1]); return pi.total > 0 ? kv('Venit pasiv (dobândă + Earn)', '<span class="green">+' + fmt(pi.total, 2) + ' lei</span>') + kv('din care dobândă', lei(pi.interest, 2)) + kv('din care Earn', lei(pi.earnLei, 2)) : ''; })() +
+        (function () { const pi = FC.passiveIncome(S, range[0], range[1]); return pi.total > 0 ? kv('Venit pasiv (dobândă + Earn + aplicații)', '<span class="green">+' + fmt(pi.total, 2) + ' lei</span>') + kv('din care dobândă', lei(pi.interest, 2)) + kv('din care Earn', lei(pi.earnLei, 2)) + (pi.apps ? kv('din care aplicații (Honeygain etc.)', lei(pi.apps, 2)) : '') : ''; })() +
         Object.keys(all.incTypes).map((k) => kv(k, '<span class="green">+' + fmt(Math.round(all.incTypes[k])) + '</span>')).join('') + '</div>' : '') +
       '<section class="card col" style="gap:14px"><div class="row between"><h2 style="font-size:17px">' + (isYear ? 'Pe luni' : 'Ultimele 6 luni') + '</h2><div class="row tiny soft" style="gap:10px"><span class="row" style="gap:5px"><span style="width:8px;height:8px;border-radius:2px;background:var(--green)"></span>Venit</span><span class="row" style="gap:5px"><span style="width:8px;height:8px;border-radius:2px;background:var(--red)"></span>Cheltuit</span></div></div>' +
       '<div class="bars" role="img" aria-label="Venituri și cheltuieli pe luni">' + mdata.map((x) => '<button class="m" data-a="statsYM" data-v="' + x.m + '" style="background:none;border:0;padding:0;color:inherit"><div class="pair"><div style="height:' + Math.round(x.i / max * 116) + 'px;background:var(--green)"></div><div style="height:' + Math.round(x.e / max * 116) + 'px;background:var(--red)"></div></div><span class="tiny" style="color:' + (x.m === UI.statsYM ? 'var(--txt);font-weight:600' : 'var(--muted)') + '">' + MSHORT[+x.m.slice(5) - 1] + '</span></button>').join('') + '</div></section>' +
@@ -852,7 +876,7 @@
     const q = UI.histQ.trim().toLowerCase();
     const F = UI.histF, C = UI.histCat;
     let list = S.tx.filter((t) => {
-      if (F === 'pas') return false;
+      if (F === 'pas' && !(t.kind === 'income' && FC.isPassiveType(S, t.sub))) return false;
       if (F === 'exp' && !FC.isExpense(t)) return false;
       if (F === 'inc' && t.kind !== 'income') return false;
       if (F === 'tr' && t.kind !== 'transfer') return false;
@@ -864,11 +888,12 @@
     // venit pasiv: dobânzile primite și recompensele Earn (rămân în cont / în exchange, nu intră în fonduri)
     if ((F === 'all' || F === 'pas') && !C) {
       const pas = [];
+      (S.deposits || []).forEach((d) => { if (d.status === 'closed' && d.interest) pas.push({ date: d.closedAt + 'T10:00', _p: { title: 'Dobândă ' + d.name, sub: d.action === 'renew' ? 'depozit prelungit' : 'la scadență', amount: d.interest, unit: ' lei' } }); });
       S.savings.forEach((e) => { if (e.kind === 'interest') pas.push({ date: e.date, _p: { title: 'Dobândă ' + S.settings.savings.name, sub: (e.est ? 'estimată, ' : '') + 'rămâne în cont', amount: e.amount, unit: ' lei' } }); });
       S.crypto.forEach((e) => { if (e.kind === 'reward' && !e.archived && !FC.rewardNeedsReview(e) && e.incomeClass !== 'correction') pas.push({ date: e.date, _p: { title: 'Recompensă ' + e.coin, sub: e.note || 'Earn', amount: e.qty, unit: ' ' + e.coin, q: true } }); });
       pas.forEach((x) => { if (!q || (x._p.title + ' ' + x._p.sub).toLowerCase().indexOf(q) >= 0) list.push(x); });
     }
-    if (F === 'pas') list = list.filter((x) => x._p);
+    if (F === 'pas') list = list.filter((x) => x._p || (x.kind === 'income' && FC.isPassiveType(S, x.sub)));
     list.sort(FC.byDate); list.reverse();
     const groups = [];
     list.slice(0, 400).forEach((t) => { const d = FC.dayOf(t.date); let g = groups[groups.length - 1]; if (!g || g.d !== d) { g = { d, items: [], sum: 0 }; groups.push(g); } g.items.push(t); if (FC.isExpense(t)) g.sum += t.amount; });
@@ -1273,6 +1298,14 @@
       '<div class="field"><label for="f_date">Data</label><input id="f_date" class="input" type="datetime-local" name="date" value="' + esc(F.date || FC.localISO()) + '" data-live="date"></div>' + editDel(),
       A.edit ? 'Salvează modificarea' : 'Salvează convertul', 'convert');
   }
+  /* butoane 25% / 50% / 75% / Max: la cumpărare din dolarii liberi, la vânzare din monedele pe care le ai */
+  function pctRow(side, coin, editId) {
+    const c = String(coin || '').trim().toUpperCase();
+    const avail = side === 'buy' ? FC.convertAvailable(S, 'USDT', editId) : c ? FC.convertAvailable(S, c, editId) : 0;
+    if (!(avail > 1e-12)) return side === 'sell' && !c ? '<span class="tiny muted">Alege moneda ca să vezi cât ai.</span>' : '';
+    return '<div class="row" style="gap:14px;flex-wrap:wrap;margin-top:-6px"><span class="tiny muted">Ai ' + (side === 'buy' ? usd(avail) : qty(+avail.toFixed(8)) + ' ' + esc(c)) + '</span>' +
+      [0.25, 0.5, 0.75, 1].map((k) => '<button type="button" class="link small" data-a="tradePct" data-p="' + k + '" style="min-height:0">' + (k === 1 ? 'Max' : k * 100 + '%') + '</button>').join('') + '</div>';
+  }
   function convertEstimate() {
     const F = UI.form, pr = (c) => (FC.isStable(c) ? 1 : (S.prices[c] && S.prices[c].p) || 0);
     const from = String(F.from || '').trim().toUpperCase(), to = String(F.to || '').trim().toUpperCase();
@@ -1421,10 +1454,12 @@
         '<div class="seg" style="grid-template-columns:1fr 1fr"><button type="button" class="' + (side === 'buy' ? 'on' : '') + '" data-a="formSet" data-k="side" data-v="buy">Cumpăr</button><button type="button" class="' + (side === 'sell' ? 'on' : '') + '" data-a="formSet" data-k="side" data-v="sell">Vând</button></div>' +
         '<div class="field"><label for="f_coin">Moneda</label><input id="f_coin" class="input" name="coin" list="coins" autocapitalize="characters" value="' + esc(F.coin || '') + '" data-live="coin" placeholder="BTC, ETH, LINK" required><datalist id="coins">' + held.map((c) => '<option value="' + c + '">').join('') + '</datalist></div>' +
         '<div class="grid2">' + field('Cantitate', 'qty', F.qty || '', 'inputmode="decimal" data-live="qty" required') + field(side === 'buy' ? 'Total plătit ($)' : 'Total primit ($)', 'usd', F.usd || '', 'inputmode="decimal" data-live="usd" required') + '</div>' +
+        '<div id="livePreview2">' + pctRow(side, F.coin, A.edit) + '</div>' +
         '<div id="livePreview">' + (usdV ? '<div class="card col" style="gap:6px">' + kv('Fee (' + fmt(feeRate * 100, 3) + '%' + (b.payFeeInBnb ? ', în BNB' : '') + ')', usd(usdV * feeRate)) + (F.qty ? kv('Preț pe bucată', usd(usdV / num(F.qty))) : '') + '</div>' : '') + '</div>' +
         '<div class="field"><label for="f_date">Data</label><input id="f_date" class="input" type="datetime-local" name="date" value="' + esc(F.date || FC.localISO()) + '" data-live="date"></div>' + editDel(), A.edit ? 'Salvează modificarea' : 'Salvează', 'trade');
     }
-    if (s === 'withdraw') return formSheet(A.edit ? 'Modific retragerea' : 'Retragere în lei', '<div class="grid2">' + field('Dolari scoși ($)', 'usd', F.usd || '', 'inputmode="decimal" required') + field('Lei intrați în ' + esc(BANK()), 'lei', F.lei || '', 'inputmode="decimal" required') + '</div>' +
+    if (s === 'withdraw') return formSheet(A.edit ? 'Modific retragerea' : 'Retragere în lei', '<div class="grid2">' + field('Dolari scoși ($)', 'usd', F.usd || '', 'inputmode="decimal" data-live="usd" required') + field('Lei intrați în ' + esc(BANK()), 'lei', F.lei || '', 'inputmode="decimal" data-live="lei" required') + '</div>' +
+      (function () { const av = FC.convertAvailable(S, 'USDT', A.edit); return av > 0.005 ? '<div class="row" style="gap:14px;margin-top:-6px"><span class="tiny muted">Ai ' + usd(av) + ' liberi</span><button type="button" class="link small" data-a="maxSet" data-k="usd" data-v="' + esc(numIn(+av.toFixed(2))) + '" style="min-height:0">Max</button></div>' : ''; })() +
       '<div class="field"><label for="f_fund">În fondul</label><select id="f_fund" class="input" name="fund">' + FUNDS().map((f) => '<option ' + (f === (F.fund || S.settings.binance.cryptoFund) ? 'selected' : '') + '>' + f + '</option>').join('') + '</select></div>' + dateField(F.date) + editDel(), A.edit ? 'Salvează modificarea' : 'Salvează retragerea', 'withdraw');
     if (s === 'earnFix') {
       const e = FC.earnSummary(S).find((x) => x.id === A.id); if (!e) return '';
@@ -1444,8 +1479,40 @@
     if (s === 'earnAdd') return formSheet('Pun în Earn', '<div class="grid2">' + field('Moneda', 'coin', '', 'autocapitalize="characters" required') + field('Cantitate', 'qty', '', 'inputmode="decimal" required') + '</div>' +
       '<div class="field"><label for="f_type">Tip</label><select id="f_type" class="input" name="type"><option value="flexible">Flexible</option><option value="locked">Locked</option></select></div>' +
       '<div class="grid2">' + field('APR (%)', 'apr', '', 'inputmode="decimal" required') + field('Până la (doar Locked)', 'end', '', 'type="date"') + '</div>' + field('Din data', 'start', FC.localISO().slice(0, 10), 'type="date"'), 'Salvează', 'earnAdd');
+    if (s === 'dep') {
+      const d = A.id ? (S.deposits || []).find((x) => x.id === A.id) : null;
+      const months = +F.months || 12, payout = F.payout || 'maturity';
+      const canMonthly = FC.depositRate(S, months, 'monthly') != null;
+      const end = F.end || FC.addMonths(F.start || FC.localISO().slice(0, 10), months);
+      const apr = num(F.apr) / 100, amt = num(F.amount);
+      const taxP = num(F.tax) >= 0 && F.tax !== '' ? num(F.tax) / 100 : 0.10;
+      const prev = amt > 0 && apr >= 0 && (F.start || FC.localISO().slice(0, 10)) < end ? FC.depositInterest({ amount: amt, apr, tax: taxP, start: F.start || FC.localISO().slice(0, 10), end }) : null;
+      const seg = (k, opts) => '<div class="seg" style="grid-template-columns:repeat(' + opts.length + ',minmax(0,1fr))">' + opts.map((o) => '<button type="button" class="' + (String(F[k] || '') === String(o[0]) ? 'on' : '') + '" data-a="depSet" data-k="' + k + '" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+      return formSheet(d ? 'Modific depozitul' : 'Depozit nou',
+        field('Nume', 'name', F.name || 'Depozit BT', 'autocomplete="off" data-live="name"') + field('Sumă (lei)', 'amount', F.amount || '', 'inputmode="decimal" data-live="amount" required') +
+        '<div class="field"><label>Perioada</label>' + seg('months', [[1, '1 l'], [3, '3 l'], [6, '6 l'], [12, '12 l'], [24, '24 l'], [36, '36 l']]) + '</div>' +
+        '<div class="field"><label>Dobânda</label>' + seg('payout', canMonthly ? [['maturity', 'La scadență'], ['monthly', 'Lunar']] : [['maturity', 'La scadență']]) + '</div>' +
+        '<div class="grid2">' + field('Dobândă pe an (%)', 'apr', F.apr || '', 'inputmode="decimal" data-live="apr" required') + field('Impozit (%)', 'tax', F.tax || '10', 'inputmode="decimal" data-live="tax"') + '</div>' +
+        '<div class="grid2">' + field('Constituit pe', 'start', F.start || FC.localISO().slice(0, 10), 'type="date" data-live="start"') + field('Data dobânzii (scadența)', 'end', end, 'type="date" data-live="end"') + '</div>' +
+        '<div id="livePreview">' + (prev ? '<div class="card col" style="gap:6px">' + kv('Zile', String(prev.days)) + kv('Dobândă brută', cm(prev.gross, 2)) + kv('Dobândă netă la scadență', '<span class="green">+' + cm(prev.net, 2) + '</span>') + '</div>' : '') + '</div>' +
+        (d ? '' : '<div class="field"><label for="f_fund">Banii pleacă din fondul</label><select id="f_fund" class="input" name="fund">' + FUNDS().map((f) => '<option ' + (f === (F.fund || S.settings.savings.fund) ? 'selected' : '') + '>' + f + '</option>').join('') + '</select></div>') +
+        '<label class="switch"><span>Se prelungește la scadență</span><input type="checkbox" name="autoRenew"' + (F.autoRenew ? ' checked' : '') + '></label>' +
+        '<span class="tiny muted" style="line-height:1.5">Dobânda și scadența sunt completate după grila ' + esc((S.settings.depositRates || {}).bank || 'BT') + '; schimbă-le dacă în aplicația băncii scrie altceva.</span>' +
+        (d ? '<button type="button" class="btn danger block" data-a="depDel" data-id="' + d.id + '">Șterg depozitul</button>' : ''), d ? 'Salvează modificarea' : 'Adaug depozitul', 'dep');
+    }
+    if (s === 'depClose') {
+      const d = (S.deposits || []).find((x) => x.id === A.id); if (!d) return '';
+      const date = F.date || (FC.localISO().slice(0, 10) < d.end ? FC.localISO().slice(0, 10) : d.end);
+      const calc = FC.depositInterest(d, date).net, renew = F.action === 'renew';
+      return formSheet('Închid ' + d.name, '<div class="card col" style="gap:6px">' + kv('Suma', cm(d.amount, 2)) + kv('Dobânda netă calculată', cm(calc, 2)) + (date < d.end ? '<span class="tiny" style="color:var(--amber)">Înainte de scadență banca de obicei nu plătește dobânda. Scrie ce ai primit, chiar și 0.</span>' : '') + '</div>' +
+        '<div class="grid2">' + field('Dobânda netă primită (lei)', 'interest', F.interest != null ? F.interest : String(calc).replace('.', ','), 'inputmode="decimal" required') + field('Data', 'date', date, 'type="date"') + '</div>' +
+        '<div class="seg" style="grid-template-columns:1fr 1fr"><button type="button" class="' + (!renew ? 'on' : '') + '" data-a="depSet" data-k="action" data-v="withdraw">Retrag în fond</button><button type="button" class="' + (renew ? 'on' : '') + '" data-a="depSet" data-k="action" data-v="renew">Prelungesc</button></div>' +
+        (renew ? '<label class="switch"><span>Dobânda rămâne în depozit</span><input type="checkbox" name="capitalize"' + (F.capitalize !== false ? ' checked' : '') + '></label>' + field('Dobânda nouă pe an (%)', 'apr', F.apr || fmt(((FC.depositRate(S, d.months, d.payout) != null ? FC.depositRate(S, d.months, d.payout) : d.apr)) * 100, 2), 'inputmode="decimal"') : '') +
+        '<div class="field"><label for="f_fund">' + (renew ? 'Dobânda plătită ajunge în' : 'Banii ajung în fondul') + '</label><select id="f_fund" class="input" name="fund">' + FUNDS().map((f) => '<option ' + (f === d.fund ? 'selected' : '') + '>' + f + '</option>').join('') + '</select></div>', renew ? 'Prelungesc depozitul' : 'Închid și retrag', 'depClose');
+    }
     if (s === 'savDep') return formSheet('Depun în economii', field('Sumă (lei)', 'amount', '', 'inputmode="decimal" required') + dateField() + '<span class="small muted">Banii pleacă din fondul ' + S.settings.savings.fund + '.</span>', 'Depun', 'savDep');
-    if (s === 'savWd') return formSheet('Retrag din economii', field('Sumă (lei)', 'amount', '', 'inputmode="decimal" required') +
+    if (s === 'savWd') return formSheet('Retrag din economii', field('Sumă (lei)', 'amount', F.amount || '', 'inputmode="decimal" data-live="amount" required') +
+      (function () { const b = FC.savingsBalance(S); return b > 0 ? '<div class="row" style="gap:14px;margin-top:-6px"><span class="tiny muted">Ai ' + lei(b, 2) + '</span><button type="button" class="link small" data-a="maxSet" data-k="amount" data-v="' + esc(numIn(b)) + '" style="min-height:0">Tot</button></div>' : ''; })() +
       '<div class="field"><label for="f_fund">În fondul</label><select id="f_fund" class="input" name="fund">' + FUNDS().map((f) => '<option ' + (f === S.settings.savings.fund ? 'selected' : '') + '>' + f + '</option>').join('') + '</select></div>' + dateField(), 'Retrag', 'savWd');
     if (s === 'fundFix') {
       const b = FC.balances(S);
@@ -1783,6 +1850,34 @@
     payMainSet: (d) => { S.settings.pay.mainCard = d.v; commit('Card principal: ' + d.v); render(); },
     payTest: () => { FC.payIngest(S, [{ id: 'test-' + FC.uid(), merchant: 'Plată de test', card: S.settings.pay.mainCard || 'Card de test', amount: '1,00 RON' }]); commit('Plată de test adăugată în De aprobat'); render(); },
     calcSet: (d) => { UI.form[d.k] = d.v; UI.full = true; render(); },
+    tradePct: (d) => {
+      const F = UI.form, A = UI.args, side = F.side || A.side || 'buy', c = String(F.coin || '').trim().toUpperCase(), k = +d.p;
+      const pr = c && S.prices[c] && S.prices[c].p;
+      if (side === 'buy') {
+        const av = FC.convertAvailable(S, 'USDT', A.edit), u = k === 1 ? av : Math.floor(av * k * 100) / 100;
+        F.usd = numIn(+u.toFixed(2)); if (pr) F.qty = numIn(+(u / pr).toFixed(8));
+      } else {
+        const av = FC.convertAvailable(S, c, A.edit), q = k === 1 ? av : Math.floor(av * k * 1e8) / 1e8;
+        F.qty = numIn(+q.toFixed(8)); if (pr) F.usd = numIn(+(q * pr).toFixed(2));
+      }
+      UI.full = true; render();
+    },
+    maxSet: (d) => { UI.form[d.k] = d.v; UI.full = true; render(); },
+    savSeg: (d) => { UI.savSeg = d.v; render(); },
+    depNew: () => openSheet('dep', { months: 12, payout: 'maturity', apr: fmt(FC.depositRate(S, 12, 'maturity') * 100, 2), name: 'Depozit BT', tax: '10', start: FC.localISO().slice(0, 10), autoRenew: false }),
+    depEdit: (d) => { const x = (S.deposits || []).find((y) => y.id === d.id); if (!x) return; openSheet('dep', { id: x.id, name: x.name, amount: numIn(x.amount), months: x.months, payout: x.payout, apr: fmt(x.apr * 100, 2), tax: String(Math.round(x.tax * 100)), start: x.start, end: x.end, autoRenew: x.autoRenew, endTouched: true }); },
+    depSet: (d) => {
+      const F = UI.form; F[d.k] = d.k === 'months' ? +d.v : d.v;
+      if (d.k === 'months' || d.k === 'payout') {
+        if (FC.depositRate(S, +F.months, F.payout) == null) F.payout = 'maturity';
+        const r = FC.depositRate(S, +F.months, F.payout); if (r != null) F.apr = fmt(r * 100, 2);
+        F.end = FC.addMonths(F.start || FC.localISO().slice(0, 10), +F.months);
+      }
+      UI.full = true; render();
+    },
+    depClose: (d) => { const x = (S.deposits || []).find((y) => y.id === d.id); openSheet('depClose', { id: d.id, action: x && x.autoRenew ? 'renew' : 'withdraw' }); },
+    depReopen: (d) => ask('Anulez închiderea? Depozitul redevine activ, iar banii întorși în fond dispar.', 'Anulează închiderea', () => { FC.depositReopen(S, d.id); commit('Depozitul e din nou activ'); }),
+    depDel: (d) => ask('Șterg depozitul? Banii se întorc în fondul din care au plecat.', 'Șterge', () => { FC.depositDelete(S, d.id); closeSheet(); commit('Depozit șters'); }),
     earnPick: () => pickFiles('.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', true, readEarnFiles),
     importPick: () => pickFiles('.json,application/json', false, (fs) => importFile(fs[0])),
     earnApply: guard(() => {
@@ -1872,6 +1967,16 @@
       if (!f.coin.value.trim() || !(num(f.qty) > 0) || !(apr > 0)) throw new Error('Completează moneda, cantitatea și APR-ul.');
       FC.earnAdd(S, { coin: f.coin.value, qty: num(f.qty), type: f.type.value, apr, start: f.start.value, end: f.end.value });
       closeSheet(); commit('Salvat în Earn'); refreshMarket(false).then(startLive);
+    },
+    dep: (f) => {
+      const p = { name: f.name.value, amount: num(f.amount), months: +UI.form.months || 0, payout: UI.form.payout, apr: num(f.apr) / 100, tax: (num(f.tax) >= 0 ? num(f.tax) : 10) / 100, start: f.start.value, end: f.end.value, autoRenew: f.autoRenew.checked, fund: f.fund ? f.fund.value : undefined };
+      if (UI.args.id) FC.depositEdit(S, UI.args.id, p); else FC.depositAdd(S, p);
+      closeSheet(); UI.savSeg = 'locked'; commit(UI.args.id ? 'Depozit modificat' : 'Depozit adăugat');
+    },
+    depClose: (f) => {
+      const p = { interest: num(f.interest), date: f.date.value, action: UI.form.action, capitalize: f.capitalize ? f.capitalize.checked : false, apr: f.apr ? num(f.apr) / 100 : '', fund: f.fund.value };
+      const r = FC.depositClose(S, UI.args.id, p);
+      closeSheet(); commit(r.next ? 'Depozit prelungit până pe ' + r.next.end.split('-').reverse().join('.') : 'Depozit închis, banii sunt în ' + p.fund);
     },
     savDep: (f) => { FC.savingsDeposit(S, num(f.amount), f.date.value); closeSheet(); commit('Depus în economii'); },
     savWd: (f) => { FC.savingsWithdraw(S, num(f.amount), f.fund.value, f.date.value); closeSheet(); commit('Retras din economii'); },
